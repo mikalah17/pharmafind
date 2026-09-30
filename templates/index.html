@@ -1,0 +1,382 @@
+{% extends "base.html" %}
+
+{% block title %}PharmaFind — find where your medicine is available{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block content %}
+    <div class="hero">
+        <h1>Which pharmacy has it?</h1>
+        <p class="tagline">Search a medicine to see stock, price and opening hours at pharmacies near you.</p>
+    </div>
+
+    <form id="searchForm" action="/search" method="get" class="search-panel">
+        <div class="search-row">
+    <div class="suggest-wrap">
+        <input type="text" name="q" placeholder="Medicine and area, e.g. Biogesic Quezon City" value="{{ query }}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="suggestList">
+        <ul id="suggestList" class="suggest-list" role="listbox" hidden></ul>
+    </div>
+    <button type="submit">Search</button>
+</div>
+
+        <div class="filters">
+            <label class="pill">
+                <input type="checkbox" name="in_stock_only" {% if in_stock_only %}checked{% endif %}>
+                <span>In stock only</span>
+            </label>
+            <label class="pill">
+                <input type="checkbox" name="open_now" {% if open_now %}checked{% endif %}>
+                <span>Open now</span>
+            </label>
+
+            <div class="price-field">
+                <span class="currency">₱</span>
+                <input type="number" name="min_price" step="0.01" min="0" value="{{ min_price }}" placeholder="Min" aria-label="Minimum price">
+                <span class="dash">–</span>
+                <input type="number" name="max_price" step="0.01" min="0" value="{{ max_price }}" placeholder="Max" aria-label="Maximum price">
+            </div>
+
+            <label class="sort-field">
+                Sort by
+                <select name="sort_by">
+                    <option value="relevance" {% if sort_by == "relevance" %}selected{% endif %}>Relevance</option>
+                    <option value="price" {% if sort_by == "price" %}selected{% endif %}>Lowest price</option>
+                    <option value="stock" {% if sort_by == "stock" %}selected{% endif %}>Most in stock</option>
+                    <option value="distance" {% if sort_by == "distance" %}selected{% endif %}>Nearest</option>
+                </select>
+            </label>
+
+            <button type="button" id="locBtn">Use my location</button>
+            <span id="locStatus">{% if lat and lng %}Location set{% endif %}</span>
+        </div>
+
+        <input type="hidden" name="lat" id="lat" value="{{ lat }}">
+        <input type="hidden" name="lng" id="lng" value="{{ lng }}">
+    </form>
+
+        {% for alt in alternatives %}
+        <div class="alt-box">
+            <p class="alt-title">Nothing in stock for “{{ alt.term }}” with these filters. Same active ingredient:</p>
+            <ul class="alt-list">
+                {% for a in alt.options %}
+                <li>
+                    <a href="{{ url_for('search', q=a.name, lat=lat or None, lng=lng or None, sort_by=sort_by) }}">{{ a.name }}</a>
+                    {% if a.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
+                    <span class="muted">{{ a.generic_name }} · from ₱{{ "%.2f"|format(a.min_price) }} · {{ a.pharmacy_count }} pharmac{{ 'y' if a.pharmacy_count == 1 else 'ies' }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            <p class="muted">Same active ingredient doesn't always mean the same strength or form. Check with a pharmacist (or your doctor for Rx items) before switching.</p>
+        </div>
+    {% endfor %}
+
+    {% if results is none %}
+        <p class="start-hint">Try a brand or generic name — paracetamol, Biogesic, cetirizine. Turn on your location to sort by how far you'd have to walk.</p>
+        {% elif total > 0 %}
+        <div id="map"></div>
+
+        <div class="results-head">
+            <h2>Available near you</h2>
+            <p class="results-count">
+                {% if multi %}{{ total }} pharmac{{ 'y' if total == 1 else 'ies' }} for {{ terms|length }} medicines
+                {% else %}{{ total }} listing{{ '' if total == 1 else 's' }}{% if query %} for “{{ query }}”{% endif %}{% endif %}
+            </p>
+        </div>
+
+        {% if multi %}
+        <ul class="results">
+            {% for g in groups %}
+            <li class="result">
+                <div class="result-head">
+                    <a class="result-name" href="{{ url_for('pharmacy_detail', pharmacy_id=g.pharmacy_id) }}">{{ g.pharmacy_name }}</a>
+                    {% if g.is_verified %}
+                        <span class="verified-badge" title="Business permit and FDA license checked by PharmaFind">✓ Verified</span>
+                    {% else %}
+                        <span class="unverified-badge" title="This pharmacy hasn't been verified yet">Unverified</span>
+                    {% endif %}
+                    <span class="multi-count {{ 'all' if g.available == terms|length else '' }}">{{ g.available }} of {{ terms|length }} in stock</span>
+                </div>
+                <div class="result-meta">
+                    <span>{{ g.address }}</span>
+                    <span>{{ g.opening_time|clock }}–{{ g.closing_time|clock }}</span>
+                    <span>{% if g.avg_rating %}{{ g.avg_rating }} ★ ({{ g.review_count }}){% else %}No reviews yet{% endif %}</span>
+                    {% if lat and lng and g.distance_km is not none %}<span class="result-distance">{{ "%.1f"|format(g.distance_km) }} km away</span>{% endif %}
+                </div>
+                <ul class="multi-items">
+                    {% for it in g.listings %}
+                    <li>
+                        <span class="multi-med">{{ it.medicine_name }}{% if it.is_prescription %} <span class="rx-badge">Rx</span>{% endif %}</span>
+                        <span class="result-price">₱{{ "%.2f"|format(it.price) }}</span>
+                        <span class="status {{ 'in-stock' if it.stock_qty > 0 else 'out-of-stock' }}">{{ it.status }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% if g.missing %}<p class="multi-missing">Not available here: {{ g.missing|join(', ') }}</p>{% endif %}
+                {% if g.available > 1 %}<p class="multi-total">Total for what's in stock: ₱{{ "%.2f"|format(g.total_price) }}</p>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+
+        <ul class="results">
+            {% for r in results %}
+            <li class="result">
+                <div class="result-head">
+                    {% if session.customer_id %}
+                        <form action="{{ url_for('toggle_favorite', pharmacy_id=r.pharmacy_id) }}" method="post" class="fav-form">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="fav-btn {% if r.pharmacy_id in favorite_ids %}is-fav{% endif %}"
+                                    aria-label="{% if r.pharmacy_id in favorite_ids %}Remove {{ r.pharmacy_name }} from favorites{% else %}Add {{ r.pharmacy_name }} to favorites{% endif %}">
+                                {{ '★' if r.pharmacy_id in favorite_ids else '☆' }}
+                            </button>
+                        </form>
+                    {% else %}
+                        <a class="fav-btn" href="{{ url_for('login', next=request.path) }}" aria-label="Log in to save {{ r.pharmacy_name }}">☆</a>
+                    {% endif %}
+                        <a class="result-name" href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a>
+                    {% if r.is_verified %}
+                        <span class="verified-badge" title="Business permit and FDA license checked by PharmaFind">✓ Verified</span>
+                    {% else %}
+                        <span class="unverified-badge" title="This pharmacy hasn't been verified yet">Unverified</span>
+                    {% endif %}
+                </div>
+
+                <p class="result-medicine">{{ r.medicine_name }}</p>
+                {% if r.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
+
+                <div class="result-meta">
+                    <span>{{ r.address }}</span>
+                    <span>{{ r.opening_time|clock }}–{{ r.closing_time|clock }}</span>
+                    <span>
+                        {% if r.avg_rating %}{{ r.avg_rating }} ★ ({{ r.review_count }}){% else %}No reviews yet{% endif %}
+                    </span>
+                </div>
+
+                <div class="result-side">
+                    <span class="result-price">₱{{ "%.2f"|format(r.price) }}</span>
+                    <span class="status {{ 'in-stock' if r.status == 'In Stock' else 'out-of-stock' }}">{{ r.status }}</span>
+                    {% if session.customer_id %}
+                        {% set following = (r.pharmacy_id, r.medicine_id) in subscribed %}
+                        <form action="{{ url_for('toggle_follow', pharmacy_id=r.pharmacy_id, medicine_id=r.medicine_id) }}" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="follow-btn {{ 'is-following' if following else '' }}">{{ 'Following ✓' if following else 'Notify me' }}</button>
+                        </form>
+                    {% else %}
+                        <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
+                    {% endif %}
+                    <span class="result-updated {{ 'stale' if r.minutes_ago is not none and r.minutes_ago > 10080 else '' }}">Updated {{ r.minutes_ago|ago }}</span>
+                    {% if lat and lng %}<span class="result-distance">{{ "%.1f"|format(r.distance_km) }} km away</span>{% endif %}
+                </div>
+            </li>
+            {% endfor %}
+                </ul>
+
+                {% endif %}
+
+        {% if pages > 1 %}
+        <nav class="pager" aria-label="Pagination">
+            {% if prev_url %}<a href="{{ prev_url }}">← Previous</a>{% endif %}
+            <span class="muted">Page {{ page }} of {{ pages }}</span>
+            {% if next_url %}<a href="{{ next_url }}">Next →</a>{% endif %}
+        </nav>
+        {% endif %}
+    {% else %}
+
+        <div class="empty">
+            <p class="no-results">No pharmacy listed “{{ query }}”.</p>
+            <p class="muted">Check the spelling, try the generic name instead of the brand, or clear the stock and price filters above.</p>
+        </div>
+    {% endif %}
+{% endblock %}
+
+{% block scripts %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        (function () {
+    const form = document.getElementById('searchForm');
+    const input = form.querySelector('input[name="q"]');
+    const list = document.getElementById('suggestList');
+    let items = [], active = -1, timer = null, seq = 0;
+
+    function close() {
+        list.hidden = true;
+        list.innerHTML = '';
+        items = [];
+        active = -1;
+        input.setAttribute('aria-expanded', 'false');
+    }
+
+    function setActive(i) {
+        const lis = list.children;
+        if (lis[active]) lis[active].classList.remove('active');
+        active = i;
+        if (lis[active]) lis[active].classList.add('active');
+    }
+
+    function choose(name) {
+        const parts = input.value.split(',');
+        const multi = parts.length > 1;
+        parts[parts.length - 1] = multi ? ' ' + name : name;
+        input.value = parts.join(',');
+        close();
+        if (!multi) form.submit();   // with a comma, keep typing; press Enter to search
+    }
+
+    function render(rows) {
+        list.innerHTML = '';
+        items = rows;
+        active = -1;
+        if (!rows.length) { close(); return; }
+        rows.forEach(function (row) {
+            const li = document.createElement('li');
+            li.setAttribute('role', 'option');
+            li.textContent = row.name;          // textContent, so names can't inject HTML
+            if (row.generic_name) {
+                const g = document.createElement('span');
+                g.className = 'suggest-generic';
+                g.textContent = row.generic_name;
+                li.appendChild(g);
+            }
+            li.addEventListener('mousedown', function (e) {
+                e.preventDefault();               // keep focus so blur doesn't close first
+                choose(row.name);
+            });
+            list.appendChild(li);
+        });
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+    }
+
+    input.addEventListener('input', function () {
+        clearTimeout(timer);
+        const q = input.value.split(',').pop().trim();
+        if (q.length < 2) { close(); return; }
+        timer = setTimeout(function () {
+            const mine = ++seq;
+            fetch('/api/suggest?q=' + encodeURIComponent(q))
+                .then(function (r) { return r.ok ? r.json() : []; })
+                .then(function (rows) { if (mine === seq) render(rows); })  // drop stale replies
+                .catch(close);
+        }, 200);
+    });
+
+    input.addEventListener('keydown', function (e) {
+        if (list.hidden) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); setActive((active + 1) % items.length); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((active - 1 + items.length) % items.length); }
+        else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active].name); }
+        else if (e.key === 'Escape') { close(); }
+    });
+
+    input.addEventListener('blur', close);
+})();
+        document.getElementById('locBtn').addEventListener('click', function () {
+            const status = document.getElementById('locStatus');
+            if (!navigator.geolocation) {
+                status.textContent = 'This browser cannot share your location.';
+                return;
+            }
+            status.textContent = 'Getting location…';
+            navigator.geolocation.getCurrentPosition(
+                function (position) {
+                    document.getElementById('lat').value = position.coords.latitude;
+                    document.getElementById('lng').value = position.coords.longitude;
+                    status.textContent = 'Location set — search again to sort by distance.';
+                },
+                function (error) {
+                    status.textContent = 'Could not get location: ' + error.message;
+                }
+            );
+        });
+
+        // Pharmacy pin data passed from Flask. |tojson keeps quotes and
+        // apostrophes in names from breaking (or injecting into) this script.
+        const pharmacyResults = {{ (pins or [])|tojson }};
+
+        const userLat = "{{ lat }}";
+        const userLng = "{{ lng }}";
+
+        // ---- Your CARTO basemap key, from carto.com/basemaps/apikey ----
+        const CARTO_API_KEY = {{ carto_api_key|tojson }};
+
+        const pharmacyIcon = L.divIcon({
+            className: 'custom-pin pharmacy-pin',
+            html: `<svg width="36" height="38" viewBox="0 0 40 42" xmlns="http://www.w3.org/2000/svg">
+                <ellipse cx="20" cy="37" rx="13" ry="3" fill="rgba(0,0,0,0.15)"/>
+                <polygon points="8,16 24,16 32,12 16,12" fill="#3fa39d"/>
+                <rect x="8" y="16" width="16" height="19" fill="#14514a"/>
+                <polygon points="24,16 32,12 32,31 24,35" fill="#0b322e"/>
+                <rect x="11.5" y="19.5" width="3.5" height="3.5" fill="#f1f4f0"/>
+                <rect x="18.5" y="19.5" width="3.5" height="3.5" fill="#f1f4f0"/>
+                <rect x="26.5" y="17" width="3" height="3" fill="#081f1d"/>
+                <rect x="26.5" y="22" width="3" height="3" fill="#081f1d"/>
+                <rect x="14.5" y="27" width="5" height="8" fill="#f1f4f0"/>
+                <rect x="19.2" y="6.5" width="2.2" height="6" fill="#b23a2e"/>
+                <rect x="17.4" y="8.3" width="5.8" height="2.2" fill="#b23a2e"/>
+            </svg>`,
+            iconSize: [36, 38],
+            iconAnchor: [18, 34],
+            popupAnchor: [0, -30]
+        });
+
+        const userIcon = L.divIcon({
+            className: 'custom-pin user-pin',
+            html: `<div style="
+                width: 16px;
+                height: 16px;
+                background: radial-gradient(circle at 35% 30%, #7fb0ff, #2f6fd6);
+                border: 3px solid white;
+                border-radius: 50%;
+                box-shadow: 0 0 0 5px rgba(66,133,244,0.25), 0 2px 4px rgba(0,0,0,0.4);
+            "></div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+            popupAnchor: [0, -14]
+        });
+
+        if (pharmacyResults.length > 0) {
+            const mapDiv = document.getElementById('map');
+            mapDiv.style.display = 'block';
+
+            const map = L.map('map');
+
+            L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+
+            const bounds = [];
+
+            function esc(s) {
+                return String(s).replace(/[&<>"']/g, function (c) {
+                return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+                });
+            }
+
+            pharmacyResults.forEach(function (ph) {
+            const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(map);
+            marker.bindPopup(
+            "<strong>" + esc(ph.name) + "</strong><br>" +
+            esc(ph.medicine) + " — ₱" + ph.price.toFixed(2) + "<br>" +
+            esc(ph.status) + "<br>" +
+            esc(ph.address)
+                );
+            bounds.push([ph.lat, ph.lng]);
+        });
+
+            if (userLat && userLng) {
+                const userMarker = L.marker(
+                    [parseFloat(userLat), parseFloat(userLng)],
+                    { icon: userIcon }
+                ).addTo(map);
+                userMarker.bindPopup("Your location");
+                bounds.push([parseFloat(userLat), parseFloat(userLng)]);
+            }
+
+            map.fitBounds(bounds, { padding: [30, 30] });
+        }
+    </script>
+{% endblock %}

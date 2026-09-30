@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Admin log in — PharmaFind{% endblock %}
+
+{% block content %}
+    <div class="auth-card">
+        <h1>Admin log in</h1>
+        <form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Username
+                <input type="text" name="username" required autofocus>
+            </label>
+            <label>
+                Password
+                <input type="password" name="password" required>
+            </label>
+            <button type="submit" class="btn">Log in</button>
+        </form>
+                <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='admin') }}">Forgot your password?</a></p>
+    </div>
+{% endblock %}

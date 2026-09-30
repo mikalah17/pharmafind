@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Disputed listings — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>Disputed listings</h1>
+    <p class="muted">
+        {% if is_admin %}<a href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a>
+        {% else %}<a href="{{ url_for('staff_dashboard') }}">← Dashboard</a>{% endif %}
+        · Customers said the stock was different from what's listed, in the last {{ days }} days. Updating a listing clears it.
+    </p>
+
+    {% if rows %}
+    <table class="staff-table">
+        <thead>
+            <tr>
+                {% if is_admin %}<th>Pharmacy</th>{% endif %}
+                <th>Medicine</th>
+                <th>Listed as</th>
+                <th>Disagreed</th>
+                <th>Last updated</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                {% if is_admin %}
+                <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a></td>
+                {% endif %}
+                <td>{{ r.medicine_name }}</td>
+                <td>
+                    <span class="status {{ 'in-stock' if r.stock_qty > 0 else 'out-of-stock' }}">
+                        {{ 'In Stock' if r.stock_qty > 0 else 'Out of Stock' }}
+                    </span>
+                </td>
+                <td>{{ r.mismatches }} of {{ r.answers }} answers</td>
+                <td class="muted">{{ r.minutes_ago|ago }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+        <p class="muted">Nothing disputed right now.</p>
+    {% endif %}
+
+    {% if is_admin %}
+        <h2>Pharmacies whose data is often wrong</h2>
+        <p class="muted">At least 40% of customer answers in the last {{ flag_days }} days disagreed with the listing.</p>
+        {% if flagged %}
+        <table class="staff-table">
+            <thead>
+                <tr><th>Pharmacy</th><th>Wrong / answers</th></tr>
+            </thead>
+            <tbody>
+                {% for f in flagged %}
+                <tr>
+                    <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">{{ f.name }}</a></td>
+                    <td>{{ f.wrong }} / {{ f.total }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+            <p class="muted">None flagged.</p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}{{ pharmacy.name }} — Staff dashboard{% endblock %}
+
+{% block content %}
+    <h1>{{ pharmacy.name }}</h1>
+    <p class="muted">{{ pharmacy.address }}</p>
+        {% if session.staff_role == 'owner' %}
+        <p>
+            <a href="{{ url_for('staff_team') }}">Manage team{% if pending_count %} — {{ pending_count }} waiting for approval{% endif %}</a>
+            · <a href="{{ url_for('staff_pharmacy_edit') }}">Edit pharmacy profile</a>
+            · <a href="{{ url_for('staff_activity') }}">Activity log</a>
+            · <a href="{{ url_for('pharmacy_detail', pharmacy_id=pharmacy.pharmacy_id) }}">View public page</a>
+        </p>
+    {% endif %}
+
+    <p><a href="{{ url_for('staff_disputed') }}">Disputed listings</a></p>
+
+    <h2>Your inventory</h2>
+    {% if listings %}
+        <table class="staff-table">
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Price</th>
+                    <th>Stock</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in listings %}
+                <tr>
+                    <td>
+                        {{ item.name }}{% if item.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
+                        {% if item.generic_name %}             
+<span class="muted">({{ item.generic_name }})</span>{% endif %}
+                    </td>
+                    <td colspan="2">
+                        <form action="{{ url_for('update_medicine_listing', pharmacy_id=pharmacy.pharmacy_id, medicine_id=item.medicine_id) }}" method="post" class="inline-update-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <span class="currency">₱</span>
+                            <input type="number" name="price" step="0.01" min="0" value="{{ item.price }}" required>
+                            <input type="number" name="stock_qty" min="0" value="{{ item.stock_qty }}" required>
+                            <button type="submit" class="btn small">Save</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form action="{{ url_for('staff_inventory_remove', medicine_id=item.medicine_id) }}" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn small danger">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <div class="empty">
+            <p class="no-results">Nothing in your inventory yet.</p>
+            <p class="muted">Add a medicine below to get started.</p>
+        </div>
+    {% endif %}
+
+    {% if unlisted_medicines %}
+    <datalist id="medicineNames">
+        {% for m in unlisted_medicines %}
+            <option value="{{ m.name }}">
+        {% endfor %}
+    </datalist>
+    {% endif %}
+
+    <h2>Add a medicine</h2>
+    <form action="{{ url_for('staff_inventory_add') }}" method="post" class="add-inventory-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="medicine_name" list="medicineNames" placeholder="Medicine name" required>
+        <input type="text" name="generic_name" placeholder="Generic name (optional)">
+        <span class="currency">₱</span>
+        <input type="number" name="price" step="0.01" min="0" placeholder="Price" required>
+        <input type="number" name="stock_qty" min="0" placeholder="Stock" required>
+        <label class="pill"><input type="checkbox" name="is_prescription"> Prescription required</label>
+        <button type="submit" class="btn">Add</button>
+    </form>
+    <p class="muted form-hint">Start typing to see existing medicines, or enter a new name to add it to the catalog. The prescription checkbox only applies to new medicines; existing ones keep their setting.</p>
+{% endblock %}

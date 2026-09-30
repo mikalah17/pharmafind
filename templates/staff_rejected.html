@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Registration rejected — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>{{ pharmacy.name }}</h1>
+    <p><strong>Your registration was rejected.</strong> Reason from the administrator:</p>
+    <p class="review-reply">{{ pharmacy.rejection_reason }}</p>
+
+    <div class="auth-card wide">
+        <h2>Fix and resubmit</h2>
+        <form method="post" enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                FDA License To Operate number
+                <input type="text" name="fda_license_number" maxlength="100" value="{{ pharmacy.fda_license_number or '' }}" required>
+            </label>
+            <label>
+                New business permit photo (leave empty to keep the current one)
+                <input type="file" name="permit_photo" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <button type="submit" class="btn">Resubmit for review</button>
+        </form>
+    </div>
+    <p class="muted"><a href="{{ url_for('staff_logout') }}">Log out</a></p>
+{% endblock %}

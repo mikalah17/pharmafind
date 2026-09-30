@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}Staff log in — PharmaFind{% endblock %}
+
+{% block content %}
+    <div class="auth-card">
+        <h1>Pharmacy staff log in</h1>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Email
+                <input type="email" name="email" required autofocus>
+            </label>
+            <label>
+                Password
+                <input type="password" name="password" required>
+            </label>
+            <button type="submit" class="btn">Log in</button>
+        </form>
+        <p class="auth-switch">New pharmacy? <a href="{{ url_for('pharmacy_register') }}">Register your pharmacy</a> · Joining an existing one? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
+        <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='staff') }}">Forgot your password?</a></p>
+    </div>
+{% endblock %}

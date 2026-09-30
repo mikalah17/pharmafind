@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+
+{% block title %}{{ pharmacy.name }} — PharmaFind{% endblock %}
+
+{% block content %}
+    {% if pharmacy.cover %}
+        <img class="pharmacy-cover" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.cover) }}" alt="">
+    {% endif %}
+
+    <div class="pharmacy-head">
+        <div class="pharmacy-title">
+            {% if pharmacy.logo %}
+                <img class="pharmacy-logo" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.logo) }}" alt="">
+            {% endif %}
+            <div>
+                <h1>{{ pharmacy.name }}</h1>
+                {% if pharmacy.is_verified %}
+                    <span class="verified-badge">✓ Verified pharmacy</span>
+                {% else %}
+                    <span class="pending-badge">Verification pending</span>
+                {% endif %}
+                <p class="pharmacy-address">{{ pharmacy.address }}</p>
+                <p class="pharmacy-meta">
+                    {% if pharmacy.is_24h %}Open 24 hours{% elif pharmacy.opening_time is not none and pharmacy.closing_time is not none %}{{ pharmacy.opening_time|clock }} – {{ pharmacy.closing_time|clock }}{% endif %}
+                    {% if pharmacy.contact_number %} · {{ pharmacy.contact_number }}{% endif %}
+                </p>
+                {% if avg_rating %}
+                    <p class="rating-line">{{ avg_rating }} ★ · {{ reviews|length }} review{{ 's' if reviews|length != 1 else '' }}</p>
+                {% else %}
+                    <p class="rating-line muted">No reviews yet</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if session.customer_id %}
+        <form action="{{ url_for('toggle_favorite', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="fav-btn large {% if is_favorited %}is-fav{% endif %}">
+                {{ '★ Favorited' if is_favorited else '☆ Favorite' }}
+            </button>
+        </form>
+        {% else %}
+        <a class="fav-btn large locked" href="{{ url_for('login', next=request.path) }}">☆ Favorite</a>
+        {% endif %}
+    </div>
+
+    {% if pharmacy.description %}
+        <p class="pharmacy-desc">{{ pharmacy.description }}</p>
+    {% endif %}
+
+    {% set has_tags = pharmacy.has_delivery or pharmacy.senior_discount or pharmacy.pwd_discount or pharmacy.payment_methods %}
+    {% if has_tags %}
+    <ul class="tag-list">
+        {% if pharmacy.has_delivery %}<li>Delivery</li>{% endif %}
+        {% if pharmacy.senior_discount %}<li>Senior discount</li>{% endif %}
+        {% if pharmacy.pwd_discount %}<li>PWD discount</li>{% endif %}
+        {% for key in (pharmacy.payment_methods or '').split(',') if key %}
+            <li>{{ payment_labels.get(key, key) }}</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if photos %}
+    <div class="gallery">
+        {% for ph in photos %}
+            <a href="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" target="_blank" rel="noopener">
+                <img src="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" alt="Photo of {{ pharmacy.name }}" loading="lazy">
+            </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <section class="pharmacy-meds">
+        <h2>Medicines</h2>
+        {% if often_wrong %}
+            <p class="stale-note">Heads up: recent customers often found stock here different from what's listed.</p>
+        {% endif %}
+        {% if inventory_minutes is not none %}
+            <p class="muted form-hint">Stock last updated {{ inventory_minutes|ago }}</p>
+        {% endif %}
+        {% if listings %}
+        <table class="staff-table">
+            <thead>
+                <tr>
+                    <th>Medicine</th>
+                    <th>Price</th>
+                    <th>Status</th>
+                    <th>Was it in stock?</th>
+                    <th>Updated</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for l in listings %}
+                <tr>
+                    <td>
+                        {{ l.name }}{% if l.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
+                        {% if l.generic_name %}
+                <div class="table-sub muted">{{ l.generic_name }}</div>{% endif %}
+                    </td>
+                    <td>₱{{ '%.2f'|format(l.price) }}</td>
+                                        <td>
+                        <span class="status {{ 'in-stock' if l.stock_qty > 0 else 'out-of-stock' }}">
+                            {{ 'In Stock' if l.stock_qty > 0 else 'Out of Stock' }}
+                        </span>
+                        {% set n = confirmed_counts.get(l.medicine_id, 0) %}
+                        {% if n %}<div class="table-sub muted">{{ n }} confirmed this week</div>{% endif %}
+                    </td>
+                    <td>
+                        {% if not session.customer_id %}
+                            <a href="{{ url_for('login', next=request.path) }}" class="table-sub">Log in to answer</a>
+                        {% elif l.medicine_id in answered_today %}
+                            <span class="muted table-sub">Thanks!</span>
+                        {% else %}
+                            <form action="{{ url_for('confirm_stock', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post" class="inline-update-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" name="answer" value="yes" class="btn small secondary">Yes</button>
+                                <button type="submit" name="answer" value="no" class="btn small secondary">No</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                    <td class="muted">{{ l.minutes_ago|ago }}</td>
+                    <td>
+                        {% if session.customer_id %}
+                            {% set following = (pharmacy.pharmacy_id, l.medicine_id) in subscribed %}
+                            <form action="{{ url_for('toggle_follow', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="follow-btn {{ 'is-following' if following else '' }}">
+                                    {{ 'Notifying' if following else 'Notify me' }}
+                                </button>
+                            </form>
+                        {% else %}
+                            <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+            <p class="muted">This pharmacy hasn't listed any medicines yet.</p>
+        {% endif %}
+    </section>
+
+    {% if session.customer_id %}
+    <details class="report-details">
+        <summary>Report this pharmacy</summary>
+        <form action="{{ url_for('report_pharmacy', pharmacy_id=pharmacy.pharmacy_id) }}" method="post" class="report-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Reason
+                <select name="reason" required>
+                    <option value="" disabled selected>Choose a reason</option>
+                    <option value="Not a real pharmacy">Not a real pharmacy / fraudulent</option>
+                    <option value="Incorrect information">Incorrect information</option>
+                    <option value="Inappropriate content">Inappropriate content</option>
+                    <option value="Other">Other</option>
+                </select>
+            </label>
+            <textarea name="comment" placeholder="Optional details"></textarea>
+            <button type="submit" class="btn small secondary">Submit report</button>
+        </form>
+    </details>
+    {% endif %}
+
+    <section class="review-form-section">
+        {% if session.customer_id %}
+            <h2>{{ 'Update your review' if my_review else 'Leave a review' }}</h2>
+            <form action="{{ url_for('submit_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post" class="review-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="star-select">
+                    {% for n in range(1, 6) %}
+                        <input type="radio" id="star{{ n }}" name="rating" value="{{ n }}" {% if my_review and my_review.rating == n %}checked{% endif %} required>
+                        <label for="star{{ n }}">{{ n }}★</label>
+                    {% endfor %}
+                </div>
+                <textarea name="comment" placeholder="How was your experience?">{{ my_review.comment if my_review else '' }}</textarea>
+                <button type="submit" class="btn">{{ 'Update review' if my_review else 'Submit review' }}</button>
+            </form>
+            {% if my_review %}
+            <form action="{{ url_for('delete_my_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post"
+                  data-confirm="Delete your review of this pharmacy? This cannot be undone.">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn small secondary">Delete my review</button>
+            </form>
+            {% endif %}
+        {% else %}
+            <p class="muted"><a href="{{ url_for('login', next=request.path) }}">Log in</a> to leave a review.</p>
+        {% endif %}
+    </section>
+
+    <section class="reviews-list">
+        <h2>Reviews</h2>
+        {% if reviews %}
+            {% for rv in reviews %}
+            <article class="review">
+                <div class="review-top">
+                    <span class="review-stars">{{ rv.rating }} ★</span>
+                    <span class="review-author">{{ rv.full_name or 'PharmaFind customer' }}</span>
+                    <time>{{ rv.created_at.strftime('%b %d, %Y') if rv.created_at else '' }}</time>
+                </div>
+                {% if rv.comment %}<p class="review-comment">{{ rv.comment }}</p>{% endif %}
+
+                {% if rv.reply_text %}
+                <div class="review-reply">
+                    <strong>Reply from {{ pharmacy.name }}</strong>
+                    {% if rv.replied_at %}<time>{{ rv.replied_at.strftime('%b %d, %Y') }}</time>{% endif %}
+                    <p>{{ rv.reply_text }}</p>
+                </div>
+                {% endif %}
+
+                {% if can_reply %}
+                <details class="report-details">
+                    <summary>{{ 'Edit reply' if rv.reply_text else 'Reply as pharmacy' }}</summary>
+                    <form action="{{ url_for('staff_review_reply', review_id=rv.review_id) }}" method="post" class="report-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <textarea name="reply" maxlength="1000" placeholder="Write a public reply">{{ rv.reply_text or '' }}</textarea>
+                        {% if rv.reply_text %}<span class="muted">Leave it empty and post to remove your reply.</span>{% endif %}
+                        <button type="submit" class="btn small">Post reply</button>
+                    </form>
+                </details>
+                {% endif %}
+
+                {% if session.customer_id %}
+                <details class="report-details">
+                    <summary>Report this review</summary>
+                    <form action="{{ url_for('report_review', pharmacy_id=pharmacy.pharmacy_id, review_id=rv.review_id) }}" method="post" class="report-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label>
+                            Reason
+                            <select name="reason" required>
+                                <option value="" disabled selected>Choose a reason</option>
+                                <option value="Spam">Spam</option>
+                                <option value="Offensive content">Offensive or inappropriate</option>
+                                <option value="Fake review">Fake review</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </label>
+                        <textarea name="comment" placeholder="Optional details"></textarea>
+                        <button type="submit" class="btn small secondary">Submit report</button>
+                    </form>
+                </details>
+                {% endif %}
+            </article>
+            {% endfor %}
+        {% else %}
+            <p class="muted">No reviews yet — be the first.</p>
+        {% endif %}
+    </section>
+{% endblock %}

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f1f4f0">
+    <title>{% block title %}PharmaFind{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <header class="site-header">
+        <a class="wordmark" href="{{ url_for('index') }}">
+            <svg class="wordmark-mark" width="19" height="19" viewBox="0 0 19 19" aria-hidden="true">
+                <g transform="rotate(-38 9.5 9.5)">
+                    <rect x="1" y="6" width="17" height="7" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/>
+                    <line x1="9.5" y1="6" x2="9.5" y2="13" stroke="currentColor" stroke-width="1.7"/>
+                </g>
+            </svg>
+            PharmaFind
+        </a>
+        <nav class="account-nav">
+            {% if session.staff_id %}
+                <span class="greeting">Staff: {{ session.staff_username }}</span>
+                <a href="{{ url_for('staff_dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('staff_profile') }}">Profile</a>
+                <a href="{{ url_for('staff_logout') }}">Log out</a>
+            {% elif session.customer_id %}
+                <span class="greeting">Hi, {{ session.customer_name }}</span>
+                <a href="{{ url_for('favorites') }}">Favorites</a>
+                <a href="{{ url_for('account') }}">Account</a>
+                <a href="{{ url_for('logout') }}">Log out</a>
+            {% else %}
+                <a href="{{ url_for('login') }}">Log in</a>
+                <a class="nav-cta" href="{{ url_for('join') }}">Create account</a>
+            {% endif %}
+        </nav>
+    </header>
+
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            <div class="flash-stack">
+                {% for message in messages %}
+                    <p class="flash">{{ message }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endwith %}
+
+    <main>
+        {% block content %}{% endblock %}
+
+        <footer class="site-footer">
+            <p>PharmaFind shows stock and prices reported by pharmacies, and they may be out of date. Please call the pharmacy to confirm before you go. Medicines marked Rx need a valid prescription. PharmaFind does not give medical advice, so ask a pharmacist or doctor if you're unsure what to take.</p>
+            <p><a href="{{ url_for('privacy') }}">Privacy Policy</a></p>
+        </footer>
+        
+    </main>
+
+        <script>
+        document.addEventListener('submit', function (e) {
+            var msg = e.target.getAttribute('data-confirm');
+            if (msg && !confirm(msg)) e.preventDefault();
+        });
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# user-generated files 
+uploads/*
+!uploads/.gitkeep
+static/pharmacy_photos/*
+!static/pharmacy_photos/.gitkeep
+
+# old / unused files
+connect.py
+schema.sql
+
+# editors
+.vscode/
+.idea/

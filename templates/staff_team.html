@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Team — {{ pharmacy.name }}{% endblock %}
+
+{% block content %}
+    <h1>Team</h1>
+    <p class="muted">{{ pharmacy.name }} — approve people who ask to manage this pharmacy.</p>
+    <p><a href="{{ url_for('staff_dashboard') }}">← Back to dashboard</a></p>
+
+    <table class="staff-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in members %}
+            <tr>
+                <td>{{ m.username }}</td>
+                <td>{{ m.email or '—' }}</td>
+                <td>{{ 'Owner' if m.role == 'owner' else 'Staff' }}</td>
+                <td>{{ m.status|capitalize }}</td>
+                <td class="admin-actions">
+                    {% if m.role != 'owner' %}
+                        {% if m.status != 'approved' %}
+                        <form action="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn small">Approve</button>
+                        </form>
+                        {% endif %}
+                        {% if m.status != 'rejected' %}
+                        <form action="{{ url_for('staff_team_action', user_id=m.user_id, action='reject') }}" method="post"
+                            data-confirm="Remove access for {{ m.username }}?">
+                        {% endif %}
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock %}

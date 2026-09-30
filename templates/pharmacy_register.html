@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+
+{% block title %}Register your pharmacy — PharmaFind{% endblock %}
+
+{% block content %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <div class="hero">
+        <h1>Register your pharmacy</h1>
+        <p class="tagline">Add your pharmacy to PharmaFind and create the first staff account for it. You can manage its inventory right after.</p>
+    </div>
+
+    <div class="auth-card wide">
+        <form method="post" enctype="multipart/form-data" id="registerForm">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Pharmacy name
+                <input type="text" name="name" required autofocus>
+            </label>
+            <label>
+                Full address
+                <input type="text" name="address" id="address" placeholder="Street, barangay, city" required>
+            </label>
+
+            <div style="display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.5rem 0;">
+                <button type="button" id="findBtn" class="btn secondary">Find address on map</button>
+                <button type="button" id="locBtnReg" class="btn secondary">Use my current location</button>
+                <span id="locStatusReg" class="muted"></span>
+            </div>
+
+            <div id="pinMap" style="height:320px; border-radius:8px; margin-bottom:.4rem;"></div>
+            <p class="muted form-hint">Click the map or drag the pin to mark your pharmacy's exact entrance. Customers will use this pin to find you.</p>
+
+            <input type="hidden" name="latitude" id="latitude">
+            <input type="hidden" name="longitude" id="longitude">
+
+            <div class="form-row">
+                <label>
+                    Opening time
+                    <input type="time" name="opening_time">
+                </label>
+                <label>
+                    Closing time
+                    <input type="time" name="closing_time">
+                </label>
+            </div>
+
+            <label>
+                Contact number
+                <input type="tel" name="contact_number" placeholder="0917-000-0000">
+            </label>
+
+            <label>
+                Business permit photo
+                <input type="file" name="permit_photo" accept="image/jpeg,image/png,image/webp" required>
+            </label>
+            <label>
+                FDA License to Operate (LTO) number
+                <input type="text" name="fda_license_number" required>
+            </label>
+            <p class="muted form-hint">Used to verify your pharmacy is a real, FDA-licensed business. Upload a clear JPG, PNG, or WEBP photo under 5 MB. The photo and license number are only seen by PharmaFind administrators and are not shown publicly.</p>
+
+            <hr class="form-divider">
+
+            <label>
+                Username
+                <input type="text" name="username" required>
+            </label>
+            <label>
+                Email
+                <input type="email" name="email" required>
+            </label>
+            <label>
+                Password
+                <input type="password" name="password" required>
+            </label>
+
+            <label style="display:flex; gap:.6rem; align-items:flex-start; margin:1rem 0;">
+                <input type="checkbox" name="privacy_consent" value="1" required style="width:auto; margin-top:.25rem;">
+                <span>I have read the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details, my pharmacy's details, and its business permit and FDA license as described there.</span>
+            </label>
+
+            <button type="submit" class="btn">Register pharmacy</button>
+        </form>
+        <p class="auth-switch">Already registered? <a href="{{ url_for('staff_login') }}">Staff log in</a> · Joining an existing pharmacy? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
+    </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    const latInput = document.getElementById('latitude');
+    const lngInput = document.getElementById('longitude');
+    const status = document.getElementById('locStatusReg');
+
+    // Default view: Quezon City. Zooms in once a pin is placed.
+    const map = L.map('pinMap').setView([14.6760, 121.0437], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let marker = null;
+
+    function setPin(lat, lng, zoom) {
+        if (!marker) {
+            marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+            marker.on('dragend', function () {
+                const p = marker.getLatLng();
+                writeCoords(p.lat, p.lng);
+                status.textContent = 'Pin moved.';
+            });
+        } else {
+            marker.setLatLng([lat, lng]);
+        }
+        writeCoords(lat, lng);
+        if (zoom) map.setView([lat, lng], zoom);
+    }
+
+    function writeCoords(lat, lng) {
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+    }
+
+    map.on('click', function (e) {
+        setPin(e.latlng.lat, e.latlng.lng);
+        status.textContent = 'Pin placed.';
+    });
+
+    // Address -> pin (OpenStreetMap Nominatim, one request per click)
+    document.getElementById('findBtn').addEventListener('click', function () {
+        const address = document.getElementById('address').value.trim();
+        if (!address) {
+            status.textContent = 'Type the address first.';
+            return;
+        }
+        status.textContent = 'Searching…';
+        const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q='
+                    + encodeURIComponent(address);
+        fetch(url, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(results => {
+                if (!results.length) {
+                    status.textContent = 'Address not found. Try a simpler address, or click the map to place the pin yourself.';
+                    return;
+                }
+                setPin(parseFloat(results[0].lat), parseFloat(results[0].lon), 18);
+                status.textContent = 'Found. Drag the pin if it is not exactly right.';
+            })
+            .catch(() => {
+                status.textContent = 'Search failed. Click the map to place the pin yourself.';
+            });
+    });
+
+    // Current location -> pin
+    document.getElementById('locBtnReg').addEventListener('click', function () {
+        if (!navigator.geolocation) {
+            status.textContent = 'This browser cannot share your location.';
+            return;
+        }
+        status.textContent = 'Getting location…';
+        navigator.geolocation.getCurrentPosition(
+            function (position) {
+                setPin(position.coords.latitude, position.coords.longitude, 18);
+                status.textContent = 'Location set. Drag the pin to adjust.';
+            },
+            function (error) {
+                status.textContent = 'Could not get location: ' + error.message;
+            }
+        );
+    });
+
+    // Require a pin before submitting
+    document.getElementById('registerForm').addEventListener('submit', function (e) {
+        if (!latInput.value || !lngInput.value) {
+            e.preventDefault();
+            status.textContent = 'Please place a pin on the map for your pharmacy.';
+            document.getElementById('pinMap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    });
+})();
+</script>
+{% endblock %}

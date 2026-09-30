@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Your profile — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>Your profile</h1>
+    <p class="muted">{{ 'Owner' if me.role == 'owner' else 'Staff' }} account</p>
+    <div class="auth-card wide">
+        <h2>Name</h2>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Display name
+                <input type="text" name="username" value="{{ me.username }}" required>
+            </label>
+            <button type="submit" class="btn">Save name</button>
+        </form>
+
+        {% include "_security_forms.html" %}
+    </div>
+{% endblock %}

@@ -1,0 +1,31 @@
+<h2>Email</h2>
+<form method="post" action="{{ email_action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        Email
+        <input type="email" name="email" value="{{ current_email }}" required>
+    </label>
+    <label>
+        Current password (to confirm)
+        <input type="password" name="password" required>
+    </label>
+    <button type="submit" class="btn">Change email</button>
+</form>
+
+<h2>Password</h2>
+<form method="post" action="{{ password_action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        Current password
+        <input type="password" name="current" required>
+    </label>
+    <label>
+        New password
+        <input type="password" name="new" required>
+    </label>
+    <label>
+        Confirm new password
+        <input type="password" name="confirm" required>
+    </label>
+    <button type="submit" class="btn">Change password</button>
+</form>

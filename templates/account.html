@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Your account — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>Your account</h1>
+
+    <div class="auth-card wide">
+        <h2>Profile</h2>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Full name
+                <input type="text" name="full_name" value="{{ customer.full_name or '' }}">
+            </label>
+            <label>
+                Phone number (Optional)
+                <input type="tel" name="phone_number" value="{{ customer.phone_number or '' }}">
+            </label>
+            <label class="checkbox-row">
+                <input type="checkbox" name="email_opt_in" {% if customer.email_opt_in %}checked{% endif %}>
+                Send me email alerts for medicines I'm following
+            </label>
+            <button type="submit" class="btn">Save profile</button>
+        </form>
+    </div>
+
+    <h2>Medicines you're following</h2>
+    {% if subscriptions %}
+        <ul class="favorites-list">
+            {% for s in subscriptions %}
+            <li>
+                <a href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">{{ s.medicine_name }}</a>
+                <span class="muted">{{ s.pharmacy_name }}</span>
+                <form action="{{ url_for('toggle_follow', pharmacy_id=s.pharmacy_id, medicine_id=s.medicine_id) }}" method="post" class="fav-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn small secondary">Stop</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="muted">You're not following anything yet. Tap “Notify me” on a search result to get an email when it's back in stock or the price changes.</p>
+    {% endif %}
+
+    <div class="auth-card wide">
+        {% include "_security_forms.html" %}
+        <p class="muted form-hint">Changing your password logs you out on every other device.</p>
+    </div>
+
+    <div class="auth-card wide">
+        <h2>Delete account</h2>
+        <p class="muted form-hint">This permanently deletes your account, favorites, alerts, reviews, and stock answers. It can't be undone. See the <a href="{{ url_for('privacy') }}">Privacy Policy</a> for details.</p>
+        <details class="report-details">
+            <summary>I want to delete my account</summary>
+            <form action="{{ url_for('account_delete') }}" method="post" class="report-form"
+                  data-confirm="Delete your account and all your data permanently? This cannot be undone.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>
+                    Confirm with your password
+                    <input type="password" name="password" required autocomplete="current-password">
+                </label>
+                <button type="submit" class="btn small secondary">Delete my account</button>
+            </form>
+        </details>
+    </div>
+{% endblock %}

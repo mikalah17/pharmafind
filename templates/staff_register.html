@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Staff sign up — PharmaFind{% endblock %}
+
+{% block content %}
+    <div class="auth-card">
+        <h1>Staff sign up</h1>
+        <p class="muted form-hint">Join a pharmacy that is already on PharmaFind. Its owner has to approve your request before you can log in.</p>
+        <form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Pharmacy
+                <select name="pharmacy_id" required>
+                    <option value="" disabled selected>Choose your pharmacy</option>
+                    {% for p in pharmacies %}
+                        <option value="{{ p.pharmacy_id }}">{{ p.name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>
+                Username
+                <input type="text" name="username" required autofocus>
+            </label>
+            <label>
+                Email
+                <input type="email" name="email" required>
+            </label>
+            <label>
+                Password
+                <input type="password" name="password" required>
+            </label>
+            <label class="checkbox-row">
+                <input type="checkbox" name="privacy_consent" value="1" required>
+                    I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details as described there.
+            </label>
+            <button type="submit" class="btn">Request access</button>
+        </form>
+        <p class="auth-switch">Already have an account? <a href="{{ url_for('staff_login') }}">Staff log in</a> · Is your pharmacy not listed? <a href="{{ url_for('pharmacy_register') }}">Register it</a></p>
+    </div>
+{% endblock %}

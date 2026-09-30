@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Admin account — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>Admin account</h1>
+    <p class="muted">Logged in as {{ admin.username }} · <a href="{{ url_for('admin_dashboard') }}">Back to dashboard</a></p>
+    <div class="auth-card wide">
+        {% include "_security_forms.html" %}
+    </div>
+{% endblock %}

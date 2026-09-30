@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Create account — PharmaFind{% endblock %}
+
+{% block content %}
+    <div class="auth-card">
+        <h1>Create account</h1>
+        <form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>
+                Full name
+                <input type="text" name="full_name" autofocus>
+            </label>
+            <label>
+                Email
+                <input type="email" name="email" required>
+            </label>
+            <label>
+                Password
+                <input type="password" name="password" required>
+            </label>
+            <label>
+                Phone number (Optional)
+                <input type="tel" name="phone_number" placeholder="0917-000-0000">
+            </label>
+            <label class="checkbox-row">
+                <input type="checkbox" name="email_opt_in" checked>
+                    Email me about medicines I follow (back in stock, price changes)
+            </label>
+            <label class="checkbox-row">
+                <input type="checkbox" name="privacy_consent" value="1" required>
+                    I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details as described there.
+            </label>
+            <button type="submit" class="btn">Create account</button>
+        </form>
+       <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a> · Registering a pharmacy? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
+    </div>
+{% endblock %}

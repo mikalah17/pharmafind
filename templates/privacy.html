@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Privacy Policy — PharmaFind{% endblock %}
+
+{% block content %}
+    <div class="hero">
+        <h1>Privacy Policy</h1>
+        <p class="tagline">What PharmaFind collects, why, who can see it, and how to control it. Last updated: September 30, 2026.</p>
+    </div>
+
+    <div class="auth-card wide" style="line-height:1.6;">
+        <h2>Who we are</h2>
+        <p>PharmaFind helps people find which pharmacies have a medicine in stock. The person responsible for your data is our group BUILDHERS, reachable at pharmafind.ph@gmail.com. This policy follows the Philippine Data Privacy Act of 2012 (Republic Act No. 10173).</p>
+
+        <h2>What we collect</h2>
+        <p><strong>Customers:</strong> email address, password (stored only as a salted hash, never in plain text), and optionally your name and phone number. We also store the reviews you write, the pharmacies you favorite, the medicines you follow for alerts, your "is it in stock?" answers, and your email-alert preference.</p>
+        <p><strong>Pharmacy staff and owners:</strong> username, email address, and password hash, plus the pharmacy you belong to and your role.</p>
+        <p><strong>Pharmacies:</strong> name, address, map pin, opening hours, contact number, optional description, logo and photos, and, for verification, a photo of the business permit and the FDA License to Operate (LTO) number.</p>
+        <p><strong>Activity records:</strong> we keep a log of important account and moderation actions (for example signups, password or email changes, reviews, reports, and inventory updates) so problems can be investigated. Inventory entries are deleted automatically after 90 days.</p>
+        <p><strong>Technical data:</strong> a session cookie keeps you logged in. Your IP address is used briefly to limit repeated login and signup attempts. We don't use advertising or tracking cookies.</p>
+
+        <h2>Why we use it</h2>
+        <p>To run your account, show search results and pharmacy pages, let customers review and report, send the emails you asked for (alerts about medicines you follow, password resets), verify that pharmacies are real and licensed, and keep the service safe from abuse.</p>
+
+        <h2>Who can see it</h2>
+        <p>Reviews show the reviewer's name on the pharmacy page. Pharmacy names, addresses, hours, prices, and stock are public. The business permit photo and LTO number are visible only to PharmaFind administrators. Your email, phone number, and password hash are never shown to other customers. Pharmacy owners can see the usernames and emails of staff in their own pharmacy. We don't sell your data.</p>
+
+        <h2>Other services involved</h2>
+        <p>Maps use OpenStreetMap; when you use "Find address on map", the address you type is sent to OpenStreetMap's Nominatim service. Emails are sent through our email provider, smtp.gmail.com. These services receive only what is needed to do their job.</p>
+
+        <h2>How long we keep it</h2>
+        <p>We keep your data while your account is active. When a customer deletes their account, their personal details, favorites, alerts, and answers are removed. Records we may need for safety or legal reasons may be kept longer.</p>
+
+        <h2>Your rights</h2>
+        <p>Under the Data Privacy Act you may ask to see the data we hold about you, correct it, object to its use, have it deleted or blocked, and receive a copy. You can edit your details and change your email or password from your account page. To use any other right, contact us at pharmafind.ph@gmail.com. If you think your data has been mishandled, you can also complain to the National Privacy Commission (privacy.gov.ph).</p>
+
+        <h2>Security</h2>
+        <p>Passwords are hashed, forms are protected against forgery, repeated login attempts are rate limited, and permit photos are stored privately, outside the public website folder. No system is perfectly secure, so please use a strong, unique password.</p>
+
+        <h2>Changes</h2>
+        <p>If we change this policy in a meaningful way, we'll update the date above and, where appropriate, tell you when you next log in.</p>
+    </div>
+{% endblock %}

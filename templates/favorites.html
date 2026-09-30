@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Your favorites — PharmaFind{% endblock %}
+
+{% block content %}
+    <h1>Your favorites</h1>
+
+    {% if pharmacies %}
+        <p class="muted">{{ pharmacies|length }} pharmac{{ 'y' if pharmacies|length == 1 else 'ies' }} saved.</p>
+
+        <ul class="favorites-list">
+            {% for p in pharmacies %}
+            <li>
+                <a href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a>
+                <span class="muted">{{ p.address }}</span>
+                <form action="{{ url_for('toggle_favorite', pharmacy_id=p.pharmacy_id) }}" method="post" class="fav-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="fav-btn is-fav" aria-label="Remove {{ p.name }} from favorites">★</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <div class="empty">
+            <p class="no-results">You haven't favorited any pharmacies yet.</p>
+            <p class="muted">Search for a medicine and tap the star on a listing to save it here.</p>
+        </div>
+    {% endif %}
+{% endblock %}
