@@ -1,27 +1,56 @@
 {% extends "base.html" %}
 
-{% block title %}Create account — PharmaFind{% endblock %}
+{% set pharmacy_side = request.args.get('side') == 'pharmacy' %}
+
+{% block title %}{% if pharmacy_side %}For pharmacies{% else %}Welcome{% endif %} — PharmaFind{% endblock %}
 
 {% block content %}
-    <div class="hero">
-        <h1>Create an account</h1>
-        <p class="tagline">Are you looking for medicine, or registering a pharmacy?</p>
-    </div>
+    {% if pharmacy_side %}
 
-    <div class="join-options">
-    <div class="join-card">
-        <h2>I'm a customer</h2>
-        <p class="muted">Search medicines, save favorite pharmacies, leave reviews, and get notified when stock or price changes.</p>
-        <a class="join-cta" href="{{ url_for('register') }}">Create customer account →</a>
-    </div>
+        <div class="hero">
+            <h1>For pharmacies</h1>
+            <p class="tagline">For pharmacy owners and staff only.</p>
+        </div>
 
-    <div class="join-card">
-        <h2>I'm pharmacy staff</h2>
-        <p class="muted">Manage your pharmacy's medicine listings — update prices and stock, add or remove items.</p>
-        <a class="join-cta" href="{{ url_for('staff_register') }}">Join an existing pharmacy →</a>
-        <a class="join-cta-secondary" href="{{ url_for('pharmacy_register') }}">Register a new pharmacy →</a>
-    </div>
-</div>
+        <div class="join-options">
+            <div class="join-card">
+                <h2>I already have an account</h2>
+                <p class="muted">Log in to update your medicine prices and stock.</p>
+                <a class="join-cta" href="{{ url_for('staff_login') }}">Pharmacy log in →</a>
+            </div>
 
-    <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Customer log in</a> · <a href="{{ url_for('staff_login') }}">Staff log in</a></p>
+            <div class="join-card">
+                <h2>I'm new here</h2>
+                <p class="muted">Register your pharmacy on PharmaFind, or join a pharmacy that is already listed.</p>
+                <a class="join-cta" href="{{ url_for('pharmacy_register') }}">Register a new pharmacy →</a>
+                <a class="join-cta-secondary" href="{{ url_for('staff_register') }}">Join an existing pharmacy →</a>
+            </div>
+        </div>
+
+        <p class="auth-switch">Looking for medicine? <a href="{{ url_for('join') }}">Go to the customer page</a></p>
+
+    {% else %}
+
+        <div class="hero">
+            <h1>Welcome to PharmaFind</h1>
+            <p class="tagline">Find out which pharmacies have the medicine you need.</p>
+        </div>
+
+        <div class="join-options">
+            <div class="join-card">
+                <h2>I already have an account</h2>
+                <p class="muted">Log in to see your favorite pharmacies and stock alerts.</p>
+                <a class="join-cta" href="{{ url_for('login') }}">Log in →</a>
+            </div>
+
+            <div class="join-card">
+                <h2>I'm new here</h2>
+                <p class="muted">Create a free account to save favorite pharmacies, leave reviews, and get an email when stock or price changes.</p>
+                <a class="join-cta" href="{{ url_for('register') }}">Create an account →</a>
+            </div>
+        </div>
+
+        <p class="auth-switch">Own or work at a pharmacy? <a href="{{ url_for('join', side='pharmacy') }}">Go to the pharmacy page</a></p>
+
+    {% endif %}
 {% endblock %}

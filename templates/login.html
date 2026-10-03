@@ -6,7 +6,7 @@
     <div class="auth-card">
         <h1>Log in</h1>
         <form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>
                 Email
                 <input type="email" name="email" required autofocus>
@@ -18,6 +18,6 @@
             <button type="submit" class="btn">Log in</button>
         </form>
         <p class="auth-switch">New here? <a href="{{ url_for('register') }}">Create an account</a></p>
-                <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='customer') }}">Forgot your password?</a></p>
+        <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='customer') }}">Forgot your password?</a></p>
     </div>
 {% endblock %}

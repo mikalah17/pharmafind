@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Staff log in — PharmaFind{% endblock %}
+{% block title %}Pharmacy log in — PharmaFind{% endblock %}
 
 {% block content %}
     <div class="auth-card">
         <h1>Pharmacy staff log in</h1>
+        <p class="muted">This page is for pharmacy owners and staff only. Looking for medicine? <a href="{{ url_for('login') }}">Go to customer log in</a>.</p>
         <form method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>

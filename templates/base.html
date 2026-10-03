@@ -21,7 +21,7 @@
         </a>
         <nav class="account-nav">
             {% if session.staff_id %}
-                <span class="greeting">Staff: {{ session.staff_username }}</span>
+                <span class="greeting">Pharmacy staff: {{ session.staff_username }}</span>
                 <a href="{{ url_for('staff_dashboard') }}">Dashboard</a>
                 <a href="{{ url_for('staff_profile') }}">Profile</a>
                 <a href="{{ url_for('staff_logout') }}">Log out</a>
@@ -31,6 +31,7 @@
                 <a href="{{ url_for('account') }}">Account</a>
                 <a href="{{ url_for('logout') }}">Log out</a>
             {% else %}
+                <a href="{{ url_for('join', side='pharmacy') }}">For pharmacies</a>
                 <a href="{{ url_for('login') }}">Log in</a>
                 <a class="nav-cta" href="{{ url_for('join') }}">Create account</a>
             {% endif %}
@@ -52,12 +53,15 @@
 
         <footer class="site-footer">
             <p>PharmaFind shows stock and prices reported by pharmacies, and they may be out of date. Please call the pharmacy to confirm before you go. Medicines marked Rx need a valid prescription. PharmaFind does not give medical advice, so ask a pharmacist or doctor if you're unsure what to take.</p>
+            {% if not session.staff_id and not session.customer_id %}
+                <p>Pharmacy owner or staff? <a href="{{ url_for('join', side='pharmacy') }}">Go to the pharmacy page</a></p>
+            {% endif %}
             <p><a href="{{ url_for('privacy') }}">Privacy Policy</a></p>
         </footer>
-        
+
     </main>
 
-        <script>
+    <script>
         document.addEventListener('submit', function (e) {
             var msg = e.target.getAttribute('data-confirm');
             if (msg && !confirm(msg)) e.preventDefault();
