@@ -15,7 +15,6 @@ static/pharmacy_photos/*
 
 # old / unused files
 connect.py
-schema.sql
 
 # editors
 .vscode/
