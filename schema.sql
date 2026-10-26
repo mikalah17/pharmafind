@@ -1,5 +1,3 @@
-SET FOREIGN_KEY_CHECKS=0;
-
 CREATE TABLE `activity_log` (
   `log_id` int NOT NULL AUTO_INCREMENT,
   `category` varchar(20) NOT NULL,
