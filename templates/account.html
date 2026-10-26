@@ -7,6 +7,15 @@
 
     <div class="auth-card wide">
         <h2>Profile</h2>
+        {% if customer.email_verified_at %}
+            <p class="muted form-hint">&#10003; Email confirmed ({{ customer.email }})</p>
+        {% else %}
+            <p class="form-hint">Your email ({{ customer.email }}) isn't confirmed yet. Stock and price alerts are only sent to confirmed addresses.</p>
+            <form action="{{ url_for('account_resend_verification') }}" method="post" class="fav-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn small secondary">Resend confirmation email</button>
+            </form>
+        {% endif %}
         <form method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>

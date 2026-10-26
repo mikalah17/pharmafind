@@ -16,6 +16,16 @@
             <button type="submit" class="btn">Save name</button>
         </form>
 
+        {% if me.email_verified_at %}
+            <p class="muted form-hint">&#10003; Email confirmed ({{ me.email }})</p>
+        {% else %}
+            <p class="form-hint">Your email ({{ me.email }}) isn't confirmed yet.</p>
+            <form action="{{ url_for('staff_resend_verification') }}" method="post" class="fav-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn small secondary">Resend confirmation email</button>
+            </form>
+        {% endif %}
+
         {% include "_security_forms.html" %}
     </div>
 {% endblock %}

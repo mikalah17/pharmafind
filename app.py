@@ -245,7 +245,7 @@ def password_error(password):
     return None
 
 def valid_email(email):
-    """Basic sanity check. Real verification comes later via a confirmation email."""
+    """Basic format check. Ownership of the address is proven by the confirmation email."""
     return (0 < len(email) <= 150 and " " not in email
             and "@" in email and "." in email.rsplit("@", 1)[-1])
 def clean_name(value):
@@ -472,16 +472,16 @@ def change_email(kind, user_id, new_email, password):
 
     if needs_confirm and not error:
         send_verification_email(kind, user_id, new_email, "email_change", new_email=new_email)
-        if old_email:  
+        if old_email:
             threading.Thread(
                 target=_send_email_safely,
-                args=(email, "Reset your PharmaFind password",
-                        "Someone asked to reset the password for your PharmaFind account.\n\n"
-                        f"Open this link within 1 hour to choose a new password:\n{link}\n\n"
-                        "If you didn't ask for this, you can ignore this email."),
-                    daemon=True
-                ).start()
-        return error
+                args=(old_email, "A change to your PharmaFind email was requested",
+                      "Someone asked to change the email on your PharmaFind account.\n\n"
+                      "Nothing changes until the link sent to the new address is clicked. "
+                      "If this wasn't you, change your password right away."),
+                daemon=True
+            ).start()
+    return error
 MAX_FOLLOWS = 50
 
 
@@ -575,6 +575,30 @@ def send_verification_email(account_type, account_id, to_email, purpose="signup"
                 "If this wasn't you, ignore this email and nothing will change.")
     threading.Thread(target=_send_email_safely, args=(to_email, subject, body), daemon=True).start()
     return True
+
+
+def resend_verification(kind, account_id):
+    """Re-sends the signup confirmation link. Returns the message to flash."""
+    if kind not in VERIFY_ACCOUNTS:
+        return "Nothing to confirm."
+    table, id_col = ACCOUNT_TABLES[kind]
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute(f"SELECT email, email_verified_at FROM {table} WHERE {id_col} = %s", (account_id,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not row or not row["email"]:
+        return "No email address on this account."
+    if row["email_verified_at"]:
+        return "Your email is already confirmed."
+
+    sent = send_verification_email(kind, account_id, row["email"], "signup",
+                                   new_email=row["email"], cooldown=True)
+    if not sent:
+        return f"A link was just sent. Please wait {VERIFY_COOLDOWN_SECONDS} seconds before asking for another."
+    return "Confirmation link sent. Check your inbox (and spam folder)."
 
 
 def get_pending_email(kind, user_id):
@@ -1162,6 +1186,10 @@ def register():
             flash("Email and password are required.")
             return render_template("register.html")
 
+        if not valid_email(email):
+            flash("Please enter a valid email address.")
+            return render_template("register.html")
+
         error = password_error(password)
         if error:
             flash(error)
@@ -1194,9 +1222,13 @@ def register():
         cur.close()
         conn.close()
 
+        send_verification_email("customer", customer_id, email, "signup", new_email=email)
+
         session["customer_id"] = customer_id
         session["customer_name"] = full_name or email
         session["customer_sv"] = 0
+        flash("Welcome to PharmaFind! We sent a confirmation link to your email. "
+              "Confirm it to start getting stock and price alerts.")
         return redirect(url_for("index"))
 
     return render_template("register.html")
@@ -1429,7 +1461,13 @@ def toggle_follow(pharmacy_id, medicine_id):
             )
             cur.execute("UPDATE customers SET email_opt_in = 1 WHERE customer_id = %s", (customer_id,))
             conn.commit()
-            flash("Done! We'll email you when this changes at that pharmacy.")
+            cur.execute("SELECT email_verified_at FROM customers WHERE customer_id = %s", (customer_id,))
+            verified_row = cur.fetchone()
+            if verified_row and verified_row[0]:
+                flash("Done! We'll email you when this changes at that pharmacy.")
+            else:
+                flash("Saved! Alerts only start once you confirm your email. "
+                      "Open Account to resend the confirmation link.")
 
     cur.close()
     conn.close()
@@ -1533,6 +1571,14 @@ def account_email():
         request.form.get("email", ""), request.form.get("password", "")
     )
     flash(error or "Check your new inbox for a confirmation link. Your email won't change until you click it.")   # <- changed
+    return redirect(url_for("account"))
+
+
+@app.route("/account/resend-verification", methods=["POST"])
+@limiter.limit(LIMIT_ACCOUNT)
+@login_required
+def account_resend_verification():
+    flash(resend_verification("customer", session["customer_id"]))
     return redirect(url_for("account"))
 
 
@@ -1861,7 +1907,8 @@ def staff_register():
                    VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW())""",
                 (pharmacy_id_int, username, email, generate_password_hash(password))
             )
-            log_event(cur, "team", "staff_request", ("staff", cur.lastrowid, username),
+            new_staff_id = cur.lastrowid
+            log_event(cur, "team", "staff_request", ("staff", new_staff_id, username),
                     pharmacy_id=pharmacy_id_int, detail=email)
             conn.commit()
         except mysql.connector.IntegrityError:
@@ -1874,7 +1921,10 @@ def staff_register():
         cur.close()
         conn.close()
 
-        flash("Request sent! The pharmacy owner needs to approve your account before you can log in.")
+        send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
+
+        flash("Request sent! Check your email to confirm your address. "
+              "The pharmacy owner also needs to approve your account before you can log in.")
         return redirect(url_for("staff_login"))
 
     cur.close()
@@ -1974,11 +2024,14 @@ def pharmacy_register():
         cur.close()
         conn.close()
 
+        send_verification_email("staff", staff_id, email, "signup", new_email=email)
+
         session["staff_id"] = staff_id
         session["staff_username"] = username
         session["staff_pharmacy_id"] = pharmacy_id
         session["staff_sv"] = 0
-        flash(f"{name} is now registered on PharmaFind. It will appear as unverified until an administrator reviews your business permit and FDA license.")
+        flash(f"{name} is now registered on PharmaFind. It will appear as unverified until an administrator reviews your business permit and FDA license. "
+              "We also sent a confirmation link to your email.")
         return redirect(url_for("staff_dashboard"))
 
     return render_template("pharmacy_register.html")
@@ -2089,7 +2142,7 @@ def staff_dashboard():
 def staff_profile():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT user_id, username, email, role FROM pharmacy_users WHERE user_id = %s", (session["staff_id"],))
+    cur.execute("SELECT user_id, username, email, role, email_verified_at FROM pharmacy_users WHERE user_id = %s", (session["staff_id"],))
     me = cur.fetchone()
 
     if request.method == "POST":
@@ -2137,6 +2190,13 @@ def staff_profile_email():
         request.form.get("email", ""), request.form.get("password", "")
     )
     flash(error or "Check your new inbox for a confirmation link. Your email won't change until you click it.")   # <- changed
+    return redirect(url_for("staff_profile"))
+
+@app.route("/staff/profile/resend-verification", methods=["POST"])
+@limiter.limit(LIMIT_ACCOUNT)
+@staff_login_required
+def staff_resend_verification():
+    flash(resend_verification("staff", session["staff_id"]))
     return redirect(url_for("staff_profile"))
 
 @app.route("/staff/team")
@@ -3042,10 +3102,24 @@ def verify_email(token):
     message = "Email confirmed."
     try:
         if row["purpose"] == "email_change" and row["new_email"]:
-            cur.execute(f"UPDATE {table} SET email = %s WHERE {id_col} = %s",
-                        (row["new_email"], row["account_id"]))
+            cur.execute(
+                f"UPDATE {table} SET email = %s, email_verified_at = NOW() WHERE {id_col} = %s",
+                (row["new_email"], row["account_id"])
+            )
             log_event(cur, "account", "email_changed", actor, detail=row["new_email"])
-            message = "Your login email has been updated."
+            message = "Your login email has been updated and confirmed."
+        else:
+            # Signup link: only counts if the account still uses the address it was sent to.
+            cur.execute(
+                f"""UPDATE {table} SET email_verified_at = NOW()
+                    WHERE {id_col} = %s AND (%s IS NULL OR email = %s)""",
+                (row["account_id"], row["new_email"], row["new_email"])
+            )
+            if cur.rowcount:
+                log_event(cur, "account", "email_verified", actor, detail=row["new_email"])
+                message = "Email confirmed. Thank you!"
+            else:
+                message = "That link is for an email address that is no longer on your account."
         cur.execute("UPDATE email_verifications SET used_at = NOW() WHERE token_hash = %s", (token_hash,))
         conn.commit()
     except mysql.connector.IntegrityError:
