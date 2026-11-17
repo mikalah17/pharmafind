@@ -17,7 +17,9 @@ addresses, the same rule the stock alerts follow.
 
 Pharmacy staff get one email when their account is fully set up: their email is
 confirmed, the pharmacy owner has approved them, and an admin has verified their PRC
-license (see notify_staff_fully_verified).
+license (see notify_staff_fully_verified). They also get an email if the owner declines
+their request or removes them (notify_staff_access_ended), and the pharmacy owner gets
+one when someone asks to join (notify_owners_of_staff_request).
 
 Emails are sent through SMTP (e.g. Gmail) if SMTP_USER and SMTP_PASSWORD are
 set in .env, otherwise through SendGrid if its key is set, otherwise they are
@@ -480,3 +482,95 @@ def notify_staff_fully_verified(user_id):
     finally:
         cur.close()
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Emails about staff requests: to the owner, and to staff who lose access
+# ---------------------------------------------------------------------------
+
+def notify_owners_of_staff_request(user_id):
+    """Tells the pharmacy's owner that someone asked to join as staff.
+    Goes to every owner of that pharmacy whose email is confirmed. It names only the
+    username; the owner sees the rest on the Team page."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """SELECT u.username, u.pharmacy_id, p.name AS pharmacy_name
+               FROM pharmacy_users u JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+               WHERE u.user_id = %s AND u.role = 'staff'""",
+            (user_id,)
+        )
+        staff = cur.fetchone()
+        if not staff:
+            return
+        cur.execute(
+            """SELECT username, email FROM pharmacy_users
+               WHERE pharmacy_id = %s AND role = 'owner' AND status = 'approved'
+                 AND email_verified_at IS NOT NULL""",
+            (staff["pharmacy_id"],)
+        )
+        owners = cur.fetchall()
+    finally:
+        cur.close()
+        conn.close()
+
+    for owner in owners:
+        body = "\n".join([
+            f"Hello {owner['username']},",
+            "",
+            f"{staff['username']} has asked to join the staff of {staff['pharmacy_name']} on PharmaFind.",
+            "",
+            "Please review the request on your Team page and approve or decline it:",
+            f"{APP_BASE_URL}/staff/team",
+            "",
+            "They also need a PharmaFind administrator to verify their PRC license before they "
+            "can log in. If you don't recognise this person, decline the request.",
+            "",
+            "Sincerely,",
+            "The PharmaFind Team",
+        ])
+        _send_email(owner["email"], f"PharmaFind: {staff['username']} wants to join {staff['pharmacy_name']}", body)
+
+
+def notify_staff_access_ended(user_id, previous_status):
+    """Emails a staff member whose request the owner declined (previous_status 'pending')
+    or who the owner removed from the team (previous_status 'approved').
+    Only goes to a confirmed email address, like the other emails."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """SELECT u.username, u.email, u.email_verified_at, p.name AS pharmacy_name
+               FROM pharmacy_users u JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+               WHERE u.user_id = %s AND u.role = 'staff'""",
+            (user_id,)
+        )
+        staff = cur.fetchone()
+    finally:
+        cur.close()
+        conn.close()
+
+    if not staff or not staff["email_verified_at"]:
+        return
+
+    if previous_status == "approved":
+        subject = f"PharmaFind: Your access to {staff['pharmacy_name']} was removed"
+        what = (f"The owner of {staff['pharmacy_name']} has removed your access to its staff account on "
+                "PharmaFind. You can no longer log in as staff for this pharmacy.")
+    else:
+        subject = f"PharmaFind: Your request to join {staff['pharmacy_name']} was declined"
+        what = (f"The owner of {staff['pharmacy_name']} has declined your request to join its staff on "
+                "PharmaFind, so you won't be able to log in as staff for this pharmacy.")
+
+    body = "\n".join([
+        f"Hello {staff['username']},",
+        "",
+        what,
+        "",
+        "If you think this is a mistake, please contact the pharmacy owner directly.",
+        "",
+        "Sincerely,",
+        "The PharmaFind Team",
+    ])
+    _send_email(staff["email"], subject, body)

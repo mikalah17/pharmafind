@@ -5,7 +5,7 @@
 {% block content %}
     <div class="auth-card">
         <h1>Staff sign up</h1>
-        <p class="muted form-hint">Join a pharmacy that is already on PharmaFind. Its owner has to approve your request before you can log in.</p>
+        <p class="muted form-hint">Join a pharmacy that is already on PharmaFind. Its owner has to approve your request, and a PharmaFind administrator has to verify your PRC license, before you can log in.</p>
         <form method="post" enctype="multipart/form-data">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label>
@@ -33,6 +33,10 @@
             <hr class="form-divider">
 
             <label>
+                Full name as shown on your PRC ID
+                <input type="text" name="prc_full_name" maxlength="150" autocomplete="name" placeholder="e.g. Maria Santos Dela Cruz" required>
+            </label>
+            <label>
                 PRC license number
                 <input type="text" name="prc_license_number" inputmode="numeric" maxlength="20" placeholder="e.g. 0012345" required>
             </label>
@@ -40,7 +44,7 @@
                 Photo of your PRC license
                 <input type="file" name="prc_photo" accept="image/jpeg,image/png,image/webp" required>
             </label>
-            <p class="muted form-hint">Used to confirm you are a licensed pharmacist. Upload a clear JPG, PNG, or WEBP photo under 5 MB. The photo is only seen by PharmaFind administrators. Your pharmacy owner can see your license number.</p>
+            <p class="muted form-hint">Used to confirm you are a licensed pharmacist. Upload a clear JPG, PNG, or WEBP photo under 5 MB. The photo is only seen by PharmaFind administrators. Your pharmacy owner can see your name and license number.</p>
             <label class="checkbox-row">
                 <input type="checkbox" name="privacy_consent" value="1" required>
                     I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details, including my PRC license, as described there.

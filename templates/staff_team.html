@@ -27,6 +27,7 @@
                 <td>
                     {% if m.prc_license_number %}
                         {{ m.prc_license_number }}
+                        {% if m.prc_full_name %}<div class="table-sub">{{ m.prc_full_name }}</div>{% endif %}
                         <div class="table-sub {{ '' if m.prc_verified_at else 'muted' }}">
                             {{ 'Verified by PharmaFind' if m.prc_verified_at else 'Not yet verified' }}
                         </div>
@@ -34,7 +35,12 @@
                         <span class="muted">—</span>
                     {% endif %}
                 </td>
-                <td>{{ m.status|capitalize }}</td>
+                <td>
+                    {{ m.status|capitalize }}
+                    {% if m.role != 'owner' and m.status == 'approved' and not m.prc_verified_at %}
+                        <div class="table-sub muted">Can't log in until PharmaFind verifies their PRC license</div>
+                    {% endif %}
+                </td>
                 <td class="admin-actions">
                     {% if m.role != 'owner' %}
                         {% if m.status != 'approved' %}

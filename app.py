@@ -23,8 +23,15 @@ and a pharmacy-ownership check.
 business permit photos are saved in uploads/permits/
 and can only be viewed by a logged-in admin.
 
-staff sign-up also asks for the pharmacist's PRC license number and a photo of it
-(same private folder, admin-only). An admin marks it verified on the dashboard.
+staff sign-up also asks for the pharmacist's full name as shown on their PRC ID, their
+PRC license number and a photo of it (same private folder, admin-only). An admin checks
+these against the PRC's online verification and marks the license verified on the dashboard.
+Staff (not owners) cannot log in or use any staff page until that is done, on top of the
+pharmacy owner approving them.
+
+owner / staff emails: the pharmacy owner is emailed when someone asks to join their pharmacy
+(notify_owners_of_staff_request), and a staff member is emailed if the owner declines their
+request or removes them later (notify_staff_access_ended).
 
 report emails: the customer who files a report gets a "we received it" email, and
 another one when an admin dismisses it or removes the pharmacy/review
@@ -68,7 +75,8 @@ import mysql.connector
 from db import get_connection
 from notifications import (notify_stock_or_price_change, notify_admins_of_report,
                            notify_reporter_of_report_received, notify_reporters_of_outcome,
-                           notify_staff_fully_verified, report_reference,
+                           notify_staff_fully_verified, notify_owners_of_staff_request,
+                           notify_staff_access_ended, report_reference,
                            read_unsubscribe_token, _send_email as send_email)
 app = Flask(__name__)
 
@@ -124,6 +132,9 @@ FLAG_MISMATCH_RATE = 0.4
 DISPUTE_MIN_MISMATCHES = 2   
 
 PRIVACY_CONSENT_MESSAGE = "Please read and accept the Privacy Policy to continue."
+PRC_NOT_VERIFIED_MESSAGE = ("Your PRC license hasn't been verified yet. A PharmaFind administrator "
+                            "will check it, and we'll email you as soon as you're verified.")
+PRC_NAME_MAX = 150
 PASSWORD_UPDATED_MESSAGE = "Password updated. Any other devices you were logged in on have been logged out."
 
 # business permit photo uploads
@@ -554,6 +565,28 @@ def email_staff_if_fully_verified(user_id):
     when something is still missing just does nothing."""
     threading.Thread(target=_notify_staff_verified_safely, args=(user_id,), daemon=True).start()
 
+def _notify_owners_staff_request_safely(user_id):
+    """Background thread: tells the pharmacy owner someone asked to join."""
+    try:
+        notify_owners_of_staff_request(user_id)
+    except Exception as exc:
+        app.logger.warning("Owner staff-request email failed: %s", exc)
+
+def email_owners_of_staff_request(user_id):
+    threading.Thread(target=_notify_owners_staff_request_safely, args=(user_id,), daemon=True).start()
+
+def _notify_staff_access_ended_safely(user_id, previous_status):
+    try:
+        notify_staff_access_ended(user_id, previous_status)
+    except Exception as exc:
+        app.logger.warning("Staff access-ended email failed: %s", exc)
+
+def email_staff_access_ended(user_id, previous_status):
+    """Call AFTER the owner's change is committed. previous_status is 'pending' (request
+    declined) or 'approved' (removed from the team)."""
+    threading.Thread(target=_notify_staff_access_ended_safely,
+                     args=(user_id, previous_status), daemon=True).start()
+
 def _notify_reporters_outcome_safely(report_ids, outcome):
     """Background thread: tells reporters what the admin decided."""
     try:
@@ -815,7 +848,7 @@ def staff_login_required(view):
         conn = get_connection()
         cur = conn.cursor(dictionary=True)
         cur.execute(
-            "SELECT status, role, pharmacy_id FROM pharmacy_users WHERE user_id = %s",
+            "SELECT status, role, pharmacy_id, prc_verified_at FROM pharmacy_users WHERE user_id = %s",
             (session["staff_id"],)
         )
         row = cur.fetchone()
@@ -825,6 +858,12 @@ def staff_login_required(view):
         if not row or row["status"] != "approved":
             clear_staff_session()
             flash("Your staff access is no longer active.")
+            return redirect(url_for("staff_login"))
+
+        # Staff (not owners) also need an administrator to have verified their PRC license.
+        if row["role"] == "staff" and row["prc_verified_at"] is None:
+            clear_staff_session()
+            flash(PRC_NOT_VERIFIED_MESSAGE)
             return redirect(url_for("staff_login"))
 
         session["staff_role"] = row["role"]
@@ -1956,6 +1995,7 @@ def staff_register():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
         prc_number = re.sub(r"[\s-]", "", request.form.get("prc_license_number", ""))
+        prc_full_name = " ".join(request.form.get("prc_full_name", "").split())
         prc_photo = request.files.get("prc_photo")
 
         try:
@@ -1964,9 +2004,12 @@ def staff_register():
             pharmacy_id_int = None
 
         error = None
-        if (not pharmacy_id or not username or not email or not password
+        if (not pharmacy_id or not username or not email or not password or not prc_full_name
                 or not prc_number or not prc_photo or not prc_photo.filename):
-            error = "All fields are required, including your PRC license number and a photo of it."
+            error = ("All fields are required, including your full name as shown on your PRC ID, "
+                     "your PRC license number and a photo of it.")
+        elif len(prc_full_name) < 2 or len(prc_full_name) > PRC_NAME_MAX or re.search(r"\d", prc_full_name):
+            error = "Please enter your full name exactly as it appears on your PRC ID."
         elif not valid_email(email):
             error = "Please enter a valid email address."
         elif pharmacy_id_int not in {p["pharmacy_id"] for p in pharmacies}:
@@ -2001,10 +2044,10 @@ def staff_register():
             cur.execute(
                 """INSERT INTO pharmacy_users
                    (pharmacy_id, username, email, password_hash, role, status, privacy_consent_at,
-                    prc_license_number, prc_license_photo)
-                   VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW(), %s, %s)""",
+                    prc_full_name, prc_license_number, prc_license_photo)
+                   VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW(), %s, %s, %s)""",
                 (pharmacy_id_int, username, email, generate_password_hash(password),
-                 prc_number, prc_photo_filename)
+                 prc_full_name, prc_number, prc_photo_filename)
             )
             new_staff_id = cur.lastrowid
             log_event(cur, "team", "staff_request", ("staff", new_staff_id, username),
@@ -2028,10 +2071,11 @@ def staff_register():
         conn.close()
 
         send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
+        email_owners_of_staff_request(new_staff_id)
 
         flash("Request sent! Check your email to confirm your address. "
-              "The pharmacy owner also needs to approve your account before you can log in. "
-              "A PharmaFind administrator will check your PRC license.")
+              "You can log in once the pharmacy owner has approved your account AND a PharmaFind "
+              "administrator has verified your PRC license. We'll email you when that's done.")
         return redirect(url_for("staff_login"))
 
     cur.close()
@@ -2163,6 +2207,9 @@ def staff_login():
                 return render_template("staff_login.html")
             if staff["status"] == "rejected":
                 flash("The pharmacy owner has not approved this account.")
+                return render_template("staff_login.html")
+            if staff["role"] == "staff" and staff["prc_verified_at"] is None:
+                flash(PRC_NOT_VERIFIED_MESSAGE)
                 return render_template("staff_login.html")
 
             session["staff_id"] = staff["user_id"]
@@ -2317,7 +2364,7 @@ def staff_team():
     pharmacy = cur.fetchone()
 
     cur.execute("""
-        SELECT user_id, username, email, role, status, prc_license_number, prc_verified_at
+        SELECT user_id, username, email, role, status, prc_full_name, prc_license_number, prc_verified_at
         FROM pharmacy_users
         WHERE pharmacy_id = %s
         ORDER BY FIELD(status, 'pending', 'approved', 'rejected'), role = 'owner' DESC, username
@@ -2341,6 +2388,12 @@ def staff_team_action(user_id, action):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
+        "SELECT status FROM pharmacy_users WHERE user_id = %s AND pharmacy_id = %s AND role <> 'owner'",
+        (user_id, pharmacy_id)
+    )
+    before = cur.fetchone()
+    previous_status = before[0] if before else None
+    cur.execute(
         """UPDATE pharmacy_users SET status = %s
             WHERE user_id = %s AND pharmacy_id = %s AND role <> 'owner'""",
                 (new_status, user_id, pharmacy_id)
@@ -2357,6 +2410,8 @@ def staff_team_action(user_id, action):
         flash("Staff member approved." if action == "approve" else "Staff access removed.")
         if action == "approve":
             email_staff_if_fully_verified(user_id)
+        elif previous_status in ("pending", "approved"):
+            email_staff_access_ended(user_id, previous_status)
     else:
         flash("Couldn't update that person.")
     return redirect(url_for("staff_team"))
@@ -2966,7 +3021,7 @@ def admin_dashboard():
     # staff who signed up with a PRC license; unverified ones first
     cur.execute("""
         SELECT u.user_id, u.username, u.email, u.status,
-               u.prc_license_number, u.prc_license_photo, u.prc_verified_at,
+               u.prc_full_name, u.prc_license_number, u.prc_license_photo, u.prc_verified_at,
                p.pharmacy_id, p.name AS pharmacy_name
         FROM pharmacy_users u
         JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id

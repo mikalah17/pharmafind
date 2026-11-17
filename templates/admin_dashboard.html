@@ -155,6 +155,7 @@
                     <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">{{ s.pharmacy_name }}</a></td>
                     <td>
                         {{ s.prc_license_number }}
+                        {% if s.prc_full_name %}<div class="table-sub">Name on ID: {{ s.prc_full_name }}</div>{% endif %}
                         {% if s.prc_license_photo %}
                             <div class="table-sub"><a href="{{ url_for('admin_prc_photo', user_id=s.user_id) }}" target="_blank" rel="noopener">View license photo</a></div>
                         {% endif %}
