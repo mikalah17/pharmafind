@@ -11,6 +11,7 @@
             <table class="staff-table">
                 <thead>
                     <tr>
+                        <th>Reference</th>
                         <th>Pharmacy</th>
                         <th>Reason</th>
                         <th>Details</th>
@@ -21,6 +22,7 @@
                 <tbody>
                     {% for rep in pharmacy_reports %}
                     <tr>
+                        <td class="report-ref">{{ rep.ref }}<div class="table-sub muted">{{ rep.created_at.strftime('%b %d, %Y') if rep.created_at else '' }}</div></td>
                         <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=rep.pharmacy_id) }}">{{ rep.pharmacy_name }}</a></td>
                         <td>{{ rep.reason }}</td>
                         <td>{{ rep.comment or '' }}</td>
@@ -45,6 +47,7 @@
             <table class="staff-table">
                 <thead>
                     <tr>
+                        <th>Reference</th>
                         <th>Review</th>
                         <th>Reason</th>
                         <th>Details</th>
@@ -55,6 +58,7 @@
                 <tbody>
                     {% for rep in review_reports %}
                     <tr>
+                        <td class="report-ref">{{ rep.ref }}<div class="table-sub muted">{{ rep.created_at.strftime('%b %d, %Y') if rep.created_at else '' }}</div></td>
                         <td>
                             {{ rep.rating }} ★ on <a href="{{ url_for('pharmacy_detail', pharmacy_id=rep.pharmacy_id) }}">{{ rep.pharmacy_name }}</a>
                             <div class="table-sub muted">{{ rep.review_comment or '' }}</div>

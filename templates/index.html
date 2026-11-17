@@ -132,7 +132,7 @@
                                 {{ '★' if r.pharmacy_id in favorite_ids else '☆' }}
                             </button>
                         </form>
-                    {% else %}
+                    {% elif is_guest %}
                         <a class="fav-btn" href="{{ url_for('login', next=request.path) }}" aria-label="Log in to save {{ r.pharmacy_name }}">☆</a>
                     {% endif %}
                         <a class="result-name" href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a>
@@ -163,7 +163,7 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="follow-btn {{ 'is-following' if following else '' }}">{{ 'Following ✓' if following else 'Notify me' }}</button>
                         </form>
-                    {% else %}
+                    {% elif is_guest %}
                         <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
                     {% endif %}
                     <span class="result-updated {{ 'stale' if r.minutes_ago is not none and r.minutes_ago > 10080 else '' }}">Updated {{ r.minutes_ago|ago }}</span>

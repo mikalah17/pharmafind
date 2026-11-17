@@ -780,3 +780,9 @@ button[type="submit"]:hover, .btn:hover { opacity: 0.9; }
 .multi-med{flex:1 1 12rem}
 .multi-missing{margin:.5rem 0 0;color:#8a2b20;font-size:.9rem}
 .multi-total{margin:.25rem 0 0;font-weight:600}
+
+.report-ref {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}

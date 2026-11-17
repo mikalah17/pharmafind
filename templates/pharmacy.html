@@ -39,7 +39,7 @@
                 {{ '★ Favorited' if is_favorited else '☆ Favorite' }}
             </button>
         </form>
-        {% else %}
+        {% elif is_guest %}
         <a class="fav-btn large locked" href="{{ url_for('login', next=request.path) }}">☆ Favorite</a>
         {% endif %}
     </div>
@@ -107,8 +107,10 @@
                         {% if n %}<div class="table-sub muted">{{ n }} confirmed this week</div>{% endif %}
                     </td>
                     <td>
-                        {% if not session.customer_id %}
+                        {% if is_guest %}
                             <a href="{{ url_for('login', next=request.path) }}" class="table-sub">Log in to answer</a>
+                        {% elif not session.customer_id %}
+                            <span class="muted table-sub">—</span>
                         {% elif l.medicine_id in answered_today %}
                             <span class="muted table-sub">Thanks!</span>
                         {% else %}
@@ -129,7 +131,7 @@
                                     {{ 'Notifying' if following else 'Notify me' }}
                                 </button>
                             </form>
-                        {% else %}
+                        {% elif is_guest %}
                             <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
                         {% endif %}
                     </td>
@@ -184,7 +186,7 @@
                 <button type="submit" class="btn small secondary">Delete my review</button>
             </form>
             {% endif %}
-        {% else %}
+        {% elif is_guest %}
             <p class="muted"><a href="{{ url_for('login', next=request.path) }}">Log in</a> to leave a review.</p>
         {% endif %}
     </section>

@@ -20,7 +20,12 @@
             PharmaFind
         </a>
         <nav class="account-nav">
-            {% if session.staff_id %}
+            {% if session.admin_id %}
+                <span class="greeting">Admin: {{ session.admin_username }}</span>
+                <a href="{{ url_for('admin_dashboard') }}">Dashboard</a>
+                <a href="{{ url_for('admin_account') }}">Account</a>
+                <a href="{{ url_for('admin_logout') }}">Log out</a>
+            {% elif session.staff_id %}
                 <span class="greeting">Pharmacy staff: {{ session.staff_username }}</span>
                 <a href="{{ url_for('staff_dashboard') }}">Dashboard</a>
                 <a href="{{ url_for('staff_profile') }}">Profile</a>
@@ -53,7 +58,7 @@
 
         <footer class="site-footer">
             <p>PharmaFind shows stock and prices reported by pharmacies, and they may be out of date. Please call the pharmacy to confirm before you go. Medicines marked Rx need a valid prescription. PharmaFind does not give medical advice, so ask a pharmacist or doctor if you're unsure what to take.</p>
-            {% if not session.staff_id and not session.customer_id %}
+            {% if is_guest %}
                 <p>Pharmacy owner or staff? <a href="{{ url_for('join', side='pharmacy') }}">Go to the pharmacy page</a></p>
             {% endif %}
             <p><a href="{{ url_for('privacy') }}">Privacy Policy</a></p>

@@ -28,7 +28,13 @@ staff sign-up also asks for the pharmacist's PRC license number and a photo of i
 
 report emails: the customer who files a report gets a "we received it" email, and
 another one when an admin dismisses it or removes the pharmacy/review
-(see notifications.py).
+(see notifications.py). Every report has a reference number (PF-2026-000007) that is
+shown to the reporter in those emails and to admins on the dashboard and activity log.
+
+staff approval email: once a staff member's email is confirmed, the pharmacy owner has
+approved them AND an admin has verified their PRC license, they get one email saying
+their account is fully set up (notify_staff_fully_verified). It is triggered from all
+three steps, so it goes out whichever one happens last, and only ever once.
 
 run: py app.py
 then open given link
@@ -62,6 +68,7 @@ import mysql.connector
 from db import get_connection
 from notifications import (notify_stock_or_price_change, notify_admins_of_report,
                            notify_reporter_of_report_received, notify_reporters_of_outcome,
+                           notify_staff_fully_verified, report_reference,
                            read_unsubscribe_token, _send_email as send_email)
 app = Flask(__name__)
 
@@ -534,6 +541,19 @@ def _notify_reporter_received_safely(report_id):
     except Exception as exc:
         app.logger.warning("Report received email failed: %s", exc)
 
+def _notify_staff_verified_safely(user_id):
+    """Background thread: 'your account is fully set up' email to a staff member."""
+    try:
+        notify_staff_fully_verified(user_id)
+    except Exception as exc:
+        app.logger.warning("Staff verified email failed: %s", exc)
+
+def email_staff_if_fully_verified(user_id):
+    """Call this AFTER a change is committed that could complete a staff member's setup
+    (email confirmed, owner approved, or PRC verified). It checks all three, so calling it
+    when something is still missing just does nothing."""
+    threading.Thread(target=_notify_staff_verified_safely, args=(user_id,), daemon=True).start()
+
 def _notify_reporters_outcome_safely(report_ids, outcome):
     """Background thread: tells reporters what the admin decided."""
     try:
@@ -690,7 +710,11 @@ def ago(minutes):
 
 @app.context_processor
 def inject_config():
-    return {"carto_api_key": os.environ.get("CARTO_API_KEY", "")}
+    # is_guest is True only for a visitor who is not logged in as anything. Staff and admins
+    # are logged in too, so they shouldn't be shown "log in to answer" / "notify me" prompts
+    # that are meant for customers.
+    is_guest = not (session.get("customer_id") or session.get("staff_id") or session.get("admin_id"))
+    return {"carto_api_key": os.environ.get("CARTO_API_KEY", ""), "is_guest": is_guest}
 
 
 @app.after_request
@@ -1807,7 +1831,8 @@ def report_pharmacy(pharmacy_id):
         )
         report_id = cur.lastrowid
         log_event(cur, "report", "pharmacy_reported", customer_actor(),
-                target_type="pharmacy", target_id=pharmacy_id, detail=reason)
+                target_type="pharmacy", target_id=pharmacy_id,
+                detail=f"{report_reference(report_id)}: {reason}")
         conn.commit()
         threading.Thread(
             target=_notify_admins_safely,
@@ -1857,7 +1882,8 @@ def report_review(pharmacy_id, review_id):
         )
         report_id = cur.lastrowid
         log_event(cur, "report", "review_reported", customer_actor(),
-                target_type="review", target_id=review_id, detail=reason)
+                target_type="review", target_id=review_id,
+                detail=f"{report_reference(report_id)}: {reason}")
         conn.commit()
         threading.Thread(
             target=_notify_admins_safely,
@@ -2329,6 +2355,8 @@ def staff_team_action(user_id, action):
 
     if changed:
         flash("Staff member approved." if action == "approve" else "Staff access removed.")
+        if action == "approve":
+            email_staff_if_fully_verified(user_id)
     else:
         flash("Couldn't update that person.")
     return redirect(url_for("staff_team"))
@@ -2850,6 +2878,8 @@ def admin_verify_prc(user_id):
     cur.close()
     conn.close()
     flash("PRC license marked as verified." if now_verified else "PRC license verification removed.")
+    if now_verified:
+        email_staff_if_fully_verified(user_id)
     return redirect(url_for("admin_dashboard"))
 
 
@@ -2930,6 +2960,9 @@ def admin_dashboard():
     """)
     review_reports = cur.fetchall()
 
+    for rep in pharmacy_reports + review_reports:
+        rep["ref"] = report_reference(rep["report_id"], rep["created_at"])
+
     # staff who signed up with a PRC license; unverified ones first
     cur.execute("""
         SELECT u.user_id, u.username, u.email, u.status,
@@ -2961,18 +2994,22 @@ def admin_dashboard():
 def admin_dismiss_report(report_id):
     conn = get_connection()
     cur = conn.cursor()
+    cur.execute("SELECT created_at FROM reports WHERE report_id = %s", (report_id,))
+    found = cur.fetchone()
+    ref = report_reference(report_id, found[0] if found else None)
     # only a pending report can be dismissed, so a double click can't email the reporter twice
     cur.execute("UPDATE reports SET status = 'dismissed' WHERE report_id = %s AND status = 'pending'", (report_id,))
     changed = cur.rowcount
     if changed:
-        log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report", target_id=report_id)
+        log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report", target_id=report_id,
+                  detail=ref)
     conn.commit()
     cur.close()
     conn.close()
 
     if changed:
         email_reporters_of_outcome([report_id], "dismissed")
-        flash("Report dismissed.")
+        flash(f"Report {ref} dismissed.")
     else:
         flash("That report was already handled.")
     return redirect(url_for("admin_dashboard"))
@@ -3273,6 +3310,9 @@ def verify_email(token):
     finally:
         cur.close()
         conn.close()
+
+    if row["account_type"] == "staff":
+        email_staff_if_fully_verified(row["account_id"])
 
     flash(message)
     return redirect(url_for("index"))

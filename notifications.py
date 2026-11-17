@@ -15,6 +15,10 @@ was received (notify_reporter_of_report_received), and one after an admin has
 dealt with it (notify_reporters_of_outcome). Both only go to confirmed email
 addresses, the same rule the stock alerts follow.
 
+Pharmacy staff get one email when their account is fully set up: their email is
+confirmed, the pharmacy owner has approved them, and an admin has verified their PRC
+license (see notify_staff_fully_verified).
+
 Emails are sent through SMTP (e.g. Gmail) if SMTP_USER and SMTP_PASSWORD are
 set in .env, otherwise through SendGrid if its key is set, otherwise they are
 printed to the console.
@@ -403,3 +407,76 @@ def notify_reporters_of_outcome(report_ids, outcome):
             _send_email(to_email, f"PharmaFind: Update on your report ({ref})", body)
         except Exception as exc:
             print(f"[notifications] Could not send report outcome email: {exc}")
+
+
+# ---------------------------------------------------------------------------
+# Email to a staff member once their account is fully set up
+# ---------------------------------------------------------------------------
+
+def notify_staff_fully_verified(user_id):
+    """Emails a staff member once all three things are true:
+      1. they confirmed their email address,
+      2. the pharmacy owner approved them, and
+      3. a PharmaFind admin verified their PRC license.
+
+    Safe to call after any of those steps: if something is still missing it does nothing.
+    It only ever sends once per person (it leaves a marker row in activity_log, so an admin
+    un-verifying and re-verifying doesn't send a second email)."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """SELECT u.user_id, u.username, u.email, u.pharmacy_id, p.name AS pharmacy_name
+               FROM pharmacy_users u
+               JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+               WHERE u.user_id = %s AND u.role = 'staff'
+                 AND u.status = 'approved'
+                 AND u.prc_verified_at IS NOT NULL
+                 AND u.email_verified_at IS NOT NULL
+                 AND p.is_deleted = FALSE""",
+            (user_id,)
+        )
+        staff = cur.fetchone()
+        if not staff:
+            return
+
+        cur.execute(
+            """SELECT 1 FROM activity_log
+               WHERE action = 'staff_setup_emailed' AND target_type = 'staff' AND target_id = %s
+               LIMIT 1""",
+            (user_id,)
+        )
+        if cur.fetchone():
+            return
+
+        # Write the marker first, so two steps finishing at the same moment can't both send.
+        cur.execute(
+            """INSERT INTO activity_log (category, action, actor_type, pharmacy_id, target_type, target_id)
+               VALUES ('team', 'staff_setup_emailed', 'system', %s, 'staff', %s)""",
+            (staff["pharmacy_id"], user_id)
+        )
+        conn.commit()
+        marker_id = cur.lastrowid
+
+        body = "\n".join([
+            f"Hello {staff['username']},",
+            "",
+            f"Good news! Your PharmaFind staff account for {staff['pharmacy_name']} is now fully set up:",
+            "",
+            "  - Your email address is confirmed",
+            "  - The pharmacy owner has approved your account",
+            "  - A PharmaFind administrator has verified your PRC license",
+            "",
+            f"You can log in here: {APP_BASE_URL}/staff/login",
+            "",
+            "Sincerely,",
+            "The PharmaFind Team",
+        ])
+        sent = _send_email(staff["email"], "PharmaFind: Your staff account is verified", body)
+        if not sent:
+            # Nothing went out, so remove the marker and let a later step try again.
+            cur.execute("DELETE FROM activity_log WHERE log_id = %s", (marker_id,))
+            conn.commit()
+    finally:
+        cur.close()
+        conn.close()
