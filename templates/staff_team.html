@@ -13,6 +13,7 @@
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>PRC license</th>
                 <th>Status</th>
                 <th></th>
             </tr>
@@ -23,6 +24,16 @@
                 <td>{{ m.username }}</td>
                 <td>{{ m.email or '—' }}</td>
                 <td>{{ 'Owner' if m.role == 'owner' else 'Staff' }}</td>
+                <td>
+                    {% if m.prc_license_number %}
+                        {{ m.prc_license_number }}
+                        <div class="table-sub {{ '' if m.prc_verified_at else 'muted' }}">
+                            {{ 'Verified by PharmaFind' if m.prc_verified_at else 'Not yet verified' }}
+                        </div>
+                    {% else %}
+                        <span class="muted">—</span>
+                    {% endif %}
+                </td>
                 <td>{{ m.status|capitalize }}</td>
                 <td class="admin-actions">
                     {% if m.role != 'owner' %}
@@ -35,6 +46,9 @@
                         {% if m.status != 'rejected' %}
                         <form action="{{ url_for('staff_team_action', user_id=m.user_id, action='reject') }}" method="post"
                             data-confirm="Remove access for {{ m.username }}?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn small danger">Remove</button>
+                        </form>
                         {% endif %}
                     {% endif %}
                 </td>

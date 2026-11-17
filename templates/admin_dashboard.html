@@ -129,6 +129,54 @@
         <p class="muted">Nothing pending verification right now.</p>
     {% endif %}
 
+    <h2>Staff PRC licenses</h2>
+    {% if staff_prc %}
+        <table class="staff-table">
+            <thead>
+                <tr>
+                    <th>Staff</th>
+                    <th>Pharmacy</th>
+                    <th>PRC license</th>
+                    <th>Status</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in staff_prc %}
+                <tr>
+                    <td>
+                        {{ s.username }}
+                        <div class="table-sub muted">{{ s.email }}</div>
+                    </td>
+                    <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">{{ s.pharmacy_name }}</a></td>
+                    <td>
+                        {{ s.prc_license_number }}
+                        {% if s.prc_license_photo %}
+                            <div class="table-sub"><a href="{{ url_for('admin_prc_photo', user_id=s.user_id) }}" target="_blank" rel="noopener">View license photo</a></div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if s.prc_verified_at %}Verified {{ s.prc_verified_at.strftime('%b %d, %Y') }}{% else %}<span class="muted">Not yet verified</span>{% endif %}
+                        <div class="table-sub muted">Account: {{ s.status }}</div>
+                    </td>
+                    <td class="admin-actions">
+                        <form action="{{ url_for('admin_verify_prc', user_id=s.user_id) }}" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            {% if s.prc_verified_at %}
+                                <button type="submit" class="btn small secondary">Unverify</button>
+                            {% else %}
+                                <button type="submit" class="btn small">Mark verified</button>
+                            {% endif %}
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p class="muted">No staff PRC licenses to check right now.</p>
+    {% endif %}
+
     <h2>Verified pharmacies</h2>
     {% set verified = pharmacies | selectattr('is_verified', 'equalto', 1) | list %}
     {% if verified %}

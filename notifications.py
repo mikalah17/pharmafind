@@ -10,6 +10,11 @@ Administrators also get an email whenever a customer reports a pharmacy or a
 review (see notify_admins_of_report). Admins need an email saved on their
 account page for this to reach them.
 
+The person who filed a report gets two emails about it: one right away saying it
+was received (notify_reporter_of_report_received), and one after an admin has
+dealt with it (notify_reporters_of_outcome). Both only go to confirmed email
+addresses, the same rule the stock alerts follow.
+
 Emails are sent through SMTP (e.g. Gmail) if SMTP_USER and SMTP_PASSWORD are
 set in .env, otherwise through SendGrid if its key is set, otherwise they are
 printed to the console.
@@ -249,3 +254,133 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
 
     for email in admin_emails:
         _send_email(email, subject, body)
+
+
+# ---------------------------------------------------------------------------
+# Emails to the customer who filed a report
+# ---------------------------------------------------------------------------
+
+def _describe_report_target(cur, target_type, target_id):
+    """Short phrase for what was reported, e.g. 'the pharmacy "Botica X"'."""
+    if target_type == "pharmacy":
+        cur.execute("SELECT name FROM pharmacies WHERE pharmacy_id = %s", (target_id,))
+        row = cur.fetchone()
+        return f'the pharmacy "{row["name"]}"' if row else "a pharmacy"
+
+    cur.execute(
+        """SELECT p.name
+           FROM reviews r JOIN pharmacies p ON r.pharmacy_id = p.pharmacy_id
+           WHERE r.review_id = %s""",
+        (target_id,)
+    )
+    row = cur.fetchone()
+    return f'a review of "{row["name"]}"' if row else "a review"
+
+
+def _load_reports_for_email(cur, report_ids):
+    """The report plus the reporter's email, for the given report ids."""
+    report_ids = [int(r) for r in report_ids]
+    if not report_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(report_ids))
+    cur.execute(
+        f"""SELECT rp.report_id, rp.target_type, rp.target_id, rp.reason,
+                   c.email, c.full_name, c.email_verified_at
+            FROM reports rp
+            JOIN customers c ON c.customer_id = rp.customer_id
+            WHERE rp.report_id IN ({placeholders})""",
+        tuple(report_ids)
+    )
+    return cur.fetchall()
+
+
+def _first_name(full_name):
+    parts = (full_name or "").split()
+    return parts[0] if parts else "there"
+
+
+def notify_reporter_of_report_received(report_id):
+    """Tells the customer we got their report and that the admins will review it."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        rows = _load_reports_for_email(cur, [report_id])
+        if not rows:
+            return
+        report = rows[0]
+        # Same rule as the stock alerts: never email an address nobody has confirmed.
+        if not report["email_verified_at"]:
+            return
+        what = _describe_report_target(cur, report["target_type"], report["target_id"])
+    finally:
+        cur.close()
+        conn.close()
+
+    body = "\n".join([
+        f"Hi {_first_name(report['full_name'])},",
+        "",
+        f"Thanks for reporting {what}. We received your report (#{report['report_id']}).",
+        "",
+        f"Reason you gave: {report['reason']}",
+        "",
+        "What happens next:",
+        "- Our administrators will review your report.",
+        "- If it breaks our rules, we will take action.",
+        "- We will email you again once the review is done.",
+        "",
+        "You don't need to do anything else.",
+        "",
+        "The PharmaFind team",
+    ])
+    _send_email(report["email"], "PharmaFind: we received your report", body)
+
+
+def notify_reporters_of_outcome(report_ids, outcome):
+    """Emails each reporter what the admin decided.
+
+    outcome is 'dismissed' (no action needed) or 'action_taken' (the pharmacy or
+    review was removed). Rejected/removed reasons are not shared with the reporter."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    emails = []
+    try:
+        for report in _load_reports_for_email(cur, report_ids):
+            if not report["email_verified_at"]:
+                continue
+            what = _describe_report_target(cur, report["target_type"], report["target_id"])
+
+            if outcome == "dismissed":
+                result = [
+                    "Outcome: No action needed.",
+                    "After looking into it, our team decided this doesn't break our rules, "
+                    "so it was left as it is.",
+                ]
+            else:
+                removed = "pharmacy" if report["target_type"] == "pharmacy" else "review"
+                result = [
+                    "Outcome: Action taken.",
+                    f"Our team agreed with your report and the {removed} has been removed from PharmaFind.",
+                ]
+
+            body = "\n".join([
+                f"Hi {_first_name(report['full_name'])},",
+                "",
+                f"We've finished reviewing your report (#{report['report_id']}) about {what}.",
+                "",
+            ] + result + [
+                "",
+                "Thank you for helping keep PharmaFind accurate and safe.",
+                "",
+                "The PharmaFind team",
+            ])
+            emails.append((report["email"], body))
+    finally:
+        cur.close()
+        conn.close()
+
+    # Send after the database connection is closed, and keep going if one fails.
+    for to_email, body in emails:
+        try:
+            _send_email(to_email, "PharmaFind: update on your report", body)
+        except Exception as exc:
+            print(f"[notifications] Could not send report outcome email: {exc}")

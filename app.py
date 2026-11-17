@@ -23,12 +23,20 @@ and a pharmacy-ownership check.
 business permit photos are saved in uploads/permits/
 and can only be viewed by a logged-in admin.
 
+staff sign-up also asks for the pharmacist's PRC license number and a photo of it
+(same private folder, admin-only). An admin marks it verified on the dashboard.
+
+report emails: the customer who files a report gets a "we received it" email, and
+another one when an admin dismisses it or removes the pharmacy/review
+(see notifications.py).
+
 run: py app.py
 then open given link
 """
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 import math 
+import re
 import hashlib 
 import threading
 import secrets
@@ -52,7 +60,9 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import mysql.connector
 
 from db import get_connection
-from notifications import notify_stock_or_price_change, notify_admins_of_report, read_unsubscribe_token, _send_email as send_email
+from notifications import (notify_stock_or_price_change, notify_admins_of_report,
+                           notify_reporter_of_report_received, notify_reporters_of_outcome,
+                           read_unsubscribe_token, _send_email as send_email)
 app = Flask(__name__)
 
 # secret keys, will come from .env file
@@ -113,6 +123,8 @@ PASSWORD_UPDATED_MESSAGE = "Password updated. Any other devices you were logged 
 PERMIT_UPLOAD_FOLDER = os.path.join(app.root_path, "uploads", "permits")
 os.makedirs(PERMIT_UPLOAD_FOLDER, exist_ok=True)
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
+# PRC license numbers are digits only (usually 7); spaces and dashes are stripped before checking
+PRC_NUMBER_PATTERN = re.compile(r"\d{5,10}")
 PERMIT_FORMAT_EXTENSIONS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 
 
@@ -155,11 +167,11 @@ def delete_public_image(filename):
         except OSError:
             pass
 
-def save_permit_photo(file):
+def save_permit_photo(file, label="permit photo"):
     """Checks a permit upload is a real image and saves it privately. Raises ValueError.
     The file extension comes from what the image really is, not from the uploaded name."""
     if not file or not file.filename or not allowed_photo(file.filename):
-        raise ValueError("The permit photo must be a JPG, PNG, or WEBP image.")
+        raise ValueError(f"The {label} must be a JPG, PNG, or WEBP image.")
     try:
         img = Image.open(file.stream)
         detected = img.format
@@ -167,7 +179,7 @@ def save_permit_photo(file):
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
         raise ValueError("That file isn't a valid image.")
     if detected not in PERMIT_FORMAT_EXTENSIONS:
-        raise ValueError("The permit photo must be a JPG, PNG, or WEBP image.")
+        raise ValueError(f"The {label} must be a JPG, PNG, or WEBP image.")
     file.stream.seek(0)
     filename = f"{uuid.uuid4().hex}.{PERMIT_FORMAT_EXTENSIONS[detected]}"
     file.save(os.path.join(PERMIT_UPLOAD_FOLDER, filename))
@@ -514,6 +526,45 @@ def _notify_admins_safely(*args):
         notify_admins_of_report(*args)
     except Exception as exc:
         app.logger.warning("Admin report alert failed: %s", exc)
+
+def _notify_reporter_received_safely(report_id):
+    """Background thread: 'we got your report' email to the customer who filed it."""
+    try:
+        notify_reporter_of_report_received(report_id)
+    except Exception as exc:
+        app.logger.warning("Report received email failed: %s", exc)
+
+def _notify_reporters_outcome_safely(report_ids, outcome):
+    """Background thread: tells reporters what the admin decided."""
+    try:
+        notify_reporters_of_outcome(report_ids, outcome)
+    except Exception as exc:
+        app.logger.warning("Report outcome email failed: %s", exc)
+
+def email_reporters_of_outcome(report_ids, outcome):
+    """Call this AFTER the admin's change is committed. Does nothing for an empty list."""
+    if report_ids:
+        threading.Thread(
+            target=_notify_reporters_outcome_safely,
+            args=(list(report_ids), outcome),
+            daemon=True
+        ).start()
+
+def close_pending_reports(cur, target_type, target_id, new_status="resolved"):
+    """Marks every pending report on one pharmacy/review and returns their ids,
+    so the reporters can be emailed once the change is committed."""
+    cur.execute(
+        "SELECT report_id FROM reports WHERE target_type = %s AND target_id = %s AND status = 'pending'",
+        (target_type, target_id)
+    )
+    report_ids = [row[0] for row in cur.fetchall()]
+    if report_ids:
+        cur.execute(
+            "UPDATE reports SET status = %s WHERE target_type = %s AND target_id = %s AND status = 'pending'",
+            (new_status, target_type, target_id)
+        )
+    return report_ids
+
 
 def _send_email_safely(*args):
     try:
@@ -1763,6 +1814,7 @@ def report_pharmacy(pharmacy_id):
             args=(report_id, "pharmacy", pharmacy_id, reason, comment or None),
             daemon=True
         ).start()
+        threading.Thread(target=_notify_reporter_received_safely, args=(report_id,), daemon=True).start()
         flash("Thanks — this pharmacy has been reported to our team.")
     except mysql.connector.IntegrityError:
     
@@ -1812,6 +1864,7 @@ def report_review(pharmacy_id, review_id):
             args=(report_id, "review", review_id, reason, comment or None),
             daemon=True
         ).start()
+        threading.Thread(target=_notify_reporter_received_safely, args=(report_id,), daemon=True).start()
         flash("Thanks — this review has been reported to our team.")
     except mysql.connector.IntegrityError:
         conn.rollback()
@@ -1876,6 +1929,8 @@ def staff_register():
         username = request.form.get("username", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        prc_number = re.sub(r"[\s-]", "", request.form.get("prc_license_number", ""))
+        prc_photo = request.files.get("prc_photo")
 
         try:
             pharmacy_id_int = int(pharmacy_id)
@@ -1883,12 +1938,15 @@ def staff_register():
             pharmacy_id_int = None
 
         error = None
-        if not pharmacy_id or not username or not email or not password:
-            error = "All fields are required."
+        if (not pharmacy_id or not username or not email or not password
+                or not prc_number or not prc_photo or not prc_photo.filename):
+            error = "All fields are required, including your PRC license number and a photo of it."
         elif not valid_email(email):
             error = "Please enter a valid email address."
         elif pharmacy_id_int not in {p["pharmacy_id"] for p in pharmacies}:
             error = "Please choose a valid pharmacy."
+        elif not PRC_NUMBER_PATTERN.fullmatch(prc_number):
+            error = "Please enter your PRC license number using digits only."
         elif password_error(password):
             error = password_error(password)
         elif not request.form.get("privacy_consent"):
@@ -1901,11 +1959,26 @@ def staff_register():
             return render_template("staff_register.html", pharmacies=pharmacies)
 
         try:
+            prc_photo_filename = save_permit_photo(prc_photo, "PRC license photo")
+        except ValueError as exc:
+            flash(str(exc))
+            cur.close()
+            conn.close()
+            return render_template("staff_register.html", pharmacies=pharmacies)
+        except OSError:
+            flash("Could not save the uploaded photo. Please try again.")
+            cur.close()
+            conn.close()
+            return render_template("staff_register.html", pharmacies=pharmacies)
+
+        try:
             cur.execute(
                 """INSERT INTO pharmacy_users
-                   (pharmacy_id, username, email, password_hash, role, status, privacy_consent_at)
-                   VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW())""",
-                (pharmacy_id_int, username, email, generate_password_hash(password))
+                   (pharmacy_id, username, email, password_hash, role, status, privacy_consent_at,
+                    prc_license_number, prc_license_photo)
+                   VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW(), %s, %s)""",
+                (pharmacy_id_int, username, email, generate_password_hash(password),
+                 prc_number, prc_photo_filename)
             )
             new_staff_id = cur.lastrowid
             log_event(cur, "team", "staff_request", ("staff", new_staff_id, username),
@@ -1913,10 +1986,17 @@ def staff_register():
             conn.commit()
         except mysql.connector.IntegrityError:
             conn.rollback()
+            delete_permit_photo(prc_photo_filename)
             flash("An account with that email already exists.")
             cur.close()
             conn.close()
             return render_template("staff_register.html", pharmacies=pharmacies)
+        except Exception:
+            conn.rollback()
+            delete_permit_photo(prc_photo_filename)
+            cur.close()
+            conn.close()
+            raise
 
         cur.close()
         conn.close()
@@ -1924,7 +2004,8 @@ def staff_register():
         send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
 
         flash("Request sent! Check your email to confirm your address. "
-              "The pharmacy owner also needs to approve your account before you can log in.")
+              "The pharmacy owner also needs to approve your account before you can log in. "
+              "A PharmaFind administrator will check your PRC license.")
         return redirect(url_for("staff_login"))
 
     cur.close()
@@ -2210,7 +2291,7 @@ def staff_team():
     pharmacy = cur.fetchone()
 
     cur.execute("""
-        SELECT user_id, username, email, role, status
+        SELECT user_id, username, email, role, status, prc_license_number, prc_verified_at
         FROM pharmacy_users
         WHERE pharmacy_id = %s
         ORDER BY FIELD(status, 'pending', 'approved', 'rejected'), role = 'owner' DESC, username
@@ -2724,6 +2805,54 @@ def admin_permit_photo(pharmacy_id):
     return send_from_directory(PERMIT_UPLOAD_FOLDER, row[0])
 
 
+@app.route("/admin/staff/<int:user_id>/prc-photo")
+@admin_login_required
+def admin_prc_photo(user_id):
+    """Serves a staff member's PRC license photo. Admin-only on purpose."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT prc_license_photo FROM pharmacy_users WHERE user_id = %s", (user_id,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not row or not row[0]:
+        abort(404)
+    return send_from_directory(PERMIT_UPLOAD_FOLDER, row[0])
+
+
+@app.route("/admin/staff/<int:user_id>/verify-prc", methods=["POST"])
+@admin_login_required
+def admin_verify_prc(user_id):
+    """Flips a staff member's PRC license between verified and not verified."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        """SELECT prc_license_number, prc_verified_at, pharmacy_id
+           FROM pharmacy_users WHERE user_id = %s AND role = 'staff'""",
+        (user_id,)
+    )
+    row = cur.fetchone()
+    if not row or not row[0]:
+        cur.close()
+        conn.close()
+        abort(404)
+
+    now_verified = row[1] is None
+    cur.execute(
+        "UPDATE pharmacy_users SET prc_verified_at = " + ("NOW()" if now_verified else "NULL") +
+        " WHERE user_id = %s",
+        (user_id,)
+    )
+    log_event(cur, "moderation", "verify_prc" if now_verified else "unverify_prc", admin_actor(),
+            pharmacy_id=row[2], target_type="staff", target_id=user_id)
+    conn.commit()
+    cur.close()
+    conn.close()
+    flash("PRC license marked as verified." if now_verified else "PRC license verification removed.")
+    return redirect(url_for("admin_dashboard"))
+
+
 @app.route("/admin/dashboard")
 @admin_login_required
 def admin_dashboard():
@@ -2800,11 +2929,25 @@ def admin_dashboard():
         ORDER BY rp.created_at DESC
     """)
     review_reports = cur.fetchall()
+
+    # staff who signed up with a PRC license; unverified ones first
+    cur.execute("""
+        SELECT u.user_id, u.username, u.email, u.status,
+               u.prc_license_number, u.prc_license_photo, u.prc_verified_at,
+               p.pharmacy_id, p.name AS pharmacy_name
+        FROM pharmacy_users u
+        JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+        WHERE u.role = 'staff' AND u.prc_license_number IS NOT NULL AND p.is_deleted = FALSE
+        ORDER BY (u.prc_verified_at IS NOT NULL), u.user_id DESC
+        LIMIT 100
+    """)
+    staff_prc = cur.fetchall()
     cur.close()
     conn.close()
 
     return render_template(
         "admin_dashboard.html",
+        staff_prc=staff_prc,
         pharmacies=pharmacies,
         removed_pharmacies=removed_pharmacies,
         reviews=reviews,
@@ -2818,12 +2961,20 @@ def admin_dashboard():
 def admin_dismiss_report(report_id):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("UPDATE reports SET status = 'dismissed' WHERE report_id = %s", (report_id,))
-    log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report", target_id=report_id)
+    # only a pending report can be dismissed, so a double click can't email the reporter twice
+    cur.execute("UPDATE reports SET status = 'dismissed' WHERE report_id = %s AND status = 'pending'", (report_id,))
+    changed = cur.rowcount
+    if changed:
+        log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report", target_id=report_id)
     conn.commit()
     cur.close()
     conn.close()
-    flash("Report dismissed.")
+
+    if changed:
+        email_reporters_of_outcome([report_id], "dismissed")
+        flash("Report dismissed.")
+    else:
+        flash("That report was already handled.")
     return redirect(url_for("admin_dashboard"))
 
 
@@ -2863,15 +3014,13 @@ def admin_reject_pharmacy(pharmacy_id):
         "UPDATE pharmacies SET is_deleted = TRUE, is_verified = 0, rejection_reason = %s WHERE pharmacy_id = %s",
         (reason, pharmacy_id)
     )
-    cur.execute(
-        "UPDATE reports SET status = 'resolved' WHERE target_type = 'pharmacy' AND target_id = %s AND status = 'pending'",
-        (pharmacy_id,)
-    )
+    report_ids = close_pending_reports(cur, "pharmacy", pharmacy_id)
     log_event(cur, "moderation", "reject_pharmacy", admin_actor(),
             pharmacy_id=pharmacy_id, target_type="pharmacy", target_id=pharmacy_id, detail=reason)
     conn.commit()
     cur.close()
     conn.close()
+    email_reporters_of_outcome(report_ids, "action_taken")
     flash("Pharmacy rejected. The owner will see your reason and can resubmit.")
     return redirect(url_for("admin_dashboard"))
 
@@ -2882,15 +3031,13 @@ def admin_delete_pharmacy(pharmacy_id):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("UPDATE pharmacies SET is_deleted = TRUE WHERE pharmacy_id = %s", (pharmacy_id,))
-    cur.execute(
-        "UPDATE reports SET status = 'resolved' WHERE target_type = 'pharmacy' AND target_id = %s AND status = 'pending'",
-        (pharmacy_id,)
-    )
+    report_ids = close_pending_reports(cur, "pharmacy", pharmacy_id)
     log_event(cur, "moderation", "remove_pharmacy", admin_actor(),
             pharmacy_id=pharmacy_id, target_type="pharmacy", target_id=pharmacy_id)
     conn.commit()
     cur.close()
     conn.close()
+    email_reporters_of_outcome(report_ids, "action_taken")
     flash("Pharmacy removed. It can be restored from the removed list below.")
     return redirect(url_for("admin_dashboard"))
 
@@ -2921,15 +3068,13 @@ def admin_delete_review(review_id):
     cur.execute("SELECT pharmacy_id FROM reviews WHERE review_id = %s", (review_id,))
     row = cur.fetchone()
     cur.execute("UPDATE reviews SET is_deleted = TRUE WHERE review_id = %s", (review_id,))
-    cur.execute(
-        "UPDATE reports SET status = 'resolved' WHERE target_type = 'review' AND target_id = %s AND status = 'pending'",
-        (review_id,)
-    )
+    report_ids = close_pending_reports(cur, "review", review_id)
     log_event(cur, "moderation", "remove_review", admin_actor(),
             pharmacy_id=row[0] if row else None, target_type="review", target_id=review_id)
     conn.commit()
     cur.close()
     conn.close()
+    email_reporters_of_outcome(report_ids, "action_taken")
     flash("Review removed. It can be restored from the removed list below.")
     return redirect(url_for("admin_dashboard"))
 
