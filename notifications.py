@@ -22,6 +22,7 @@ printed to the console.
 
 import os
 import smtplib
+from datetime import datetime
 from email.message import EmailMessage
 
 import requests
@@ -209,6 +210,10 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
+        cur.execute("SELECT created_at FROM reports WHERE report_id = %s", (report_id,))
+        created = cur.fetchone()
+        ref = report_reference(report_id, created["created_at"] if created else None)
+
         cur.execute("SELECT email FROM admins WHERE email IS NOT NULL AND email <> ''")
         admin_emails = [row["email"] for row in cur.fetchall()]
         if not admin_emails:
@@ -240,6 +245,7 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
     lines = [
         f"A customer reported {what}.",
         "",
+        f"Reference: {ref}",
         f"Reason: {reason}",
     ]
     if comment:
@@ -259,6 +265,13 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
 # ---------------------------------------------------------------------------
 # Emails to the customer who filed a report
 # ---------------------------------------------------------------------------
+
+def report_reference(report_id, created_at=None):
+    """Reference number shown to people, e.g. PF-2026-000007. Built from the report id
+    and the year it was filed, so nothing extra is stored in the database."""
+    year = (created_at or datetime.now()).year
+    return f"PF-{year}-{int(report_id):06d}"
+
 
 def _describe_report_target(cur, target_type, target_id):
     """Short phrase for what was reported, e.g. 'the pharmacy "Botica X"'."""
@@ -284,7 +297,7 @@ def _load_reports_for_email(cur, report_ids):
         return []
     placeholders = ",".join(["%s"] * len(report_ids))
     cur.execute(
-        f"""SELECT rp.report_id, rp.target_type, rp.target_id, rp.reason,
+        f"""SELECT rp.report_id, rp.created_at, rp.target_type, rp.target_id, rp.reason,
                    c.email, c.full_name, c.email_verified_at
             FROM reports rp
             JOIN customers c ON c.customer_id = rp.customer_id
@@ -294,9 +307,9 @@ def _load_reports_for_email(cur, report_ids):
     return cur.fetchall()
 
 
-def _first_name(full_name):
+def _salutation(full_name):
     parts = (full_name or "").split()
-    return parts[0] if parts else "there"
+    return f"Dear {parts[0]}," if parts else "Dear PharmaFind user,"
 
 
 def notify_reporter_of_report_received(report_id):
@@ -316,23 +329,26 @@ def notify_reporter_of_report_received(report_id):
         cur.close()
         conn.close()
 
+    ref = report_reference(report["report_id"], report["created_at"])
     body = "\n".join([
-        f"Hi {_first_name(report['full_name'])},",
+        _salutation(report["full_name"]),
         "",
-        f"Thanks for reporting {what}. We received your report (#{report['report_id']}).",
+        f"Thank you for submitting a report regarding {what}. "
+        "This email confirms that we have received it.",
         "",
-        f"Reason you gave: {report['reason']}",
+        f"Reference number: {ref}",
+        f"Reason provided: {report['reason']}",
         "",
-        "What happens next:",
-        "- Our administrators will review your report.",
-        "- If it breaks our rules, we will take action.",
-        "- We will email you again once the review is done.",
+        "Our administrators will review your report and take appropriate action in accordance "
+        "with our guidelines. You will receive another email once the review has been completed.",
         "",
-        "You don't need to do anything else.",
+        "No further action is required on your part.",
         "",
-        "The PharmaFind team",
+        "Sincerely,",
+        "The PharmaFind Team",
     ])
-    _send_email(report["email"], "PharmaFind: we received your report", body)
+    _send_email(report["email"],
+                f"PharmaFind: Your report has been received ({ref})", body)
 
 
 def notify_reporters_of_outcome(report_ids, outcome):
@@ -348,39 +364,42 @@ def notify_reporters_of_outcome(report_ids, outcome):
             if not report["email_verified_at"]:
                 continue
             what = _describe_report_target(cur, report["target_type"], report["target_id"])
+            ref = report_reference(report["report_id"], report["created_at"])
 
             if outcome == "dismissed":
                 result = [
-                    "Outcome: No action needed.",
-                    "After looking into it, our team decided this doesn't break our rules, "
-                    "so it was left as it is.",
+                    "Outcome: No action required.",
+                    "After careful review, our team determined that the reported content does not "
+                    "violate our guidelines. No changes have been made.",
                 ]
             else:
                 removed = "pharmacy" if report["target_type"] == "pharmacy" else "review"
                 result = [
                     "Outcome: Action taken.",
-                    f"Our team agreed with your report and the {removed} has been removed from PharmaFind.",
+                    f"Following our review, the reported {removed} has been removed from PharmaFind.",
                 ]
 
             body = "\n".join([
-                f"Hi {_first_name(report['full_name'])},",
+                _salutation(report["full_name"]),
                 "",
-                f"We've finished reviewing your report (#{report['report_id']}) about {what}.",
+                f"We have completed our review of your report (Ref. {ref}) "
+                f"regarding {what}.",
                 "",
             ] + result + [
                 "",
-                "Thank you for helping keep PharmaFind accurate and safe.",
+                "Thank you for helping us keep PharmaFind accurate and safe.",
                 "",
-                "The PharmaFind team",
+                "Sincerely,",
+                "The PharmaFind Team",
             ])
-            emails.append((report["email"], body))
+            emails.append((report["email"], ref, body))
     finally:
         cur.close()
         conn.close()
 
     # Send after the database connection is closed, and keep going if one fails.
-    for to_email, body in emails:
+    for to_email, ref, body in emails:
         try:
-            _send_email(to_email, "PharmaFind: update on your report", body)
+            _send_email(to_email, f"PharmaFind: Update on your report ({ref})", body)
         except Exception as exc:
             print(f"[notifications] Could not send report outcome email: {exc}")
