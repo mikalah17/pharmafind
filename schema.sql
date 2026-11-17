@@ -1,20 +1,7 @@
-CREATE TABLE `activity_log` (
-  `log_id` int NOT NULL AUTO_INCREMENT,
-  `category` varchar(20) NOT NULL,
-  `action` varchar(40) NOT NULL,
-  `actor_type` varchar(10) NOT NULL,
-  `actor_id` int DEFAULT NULL,
-  `actor_name` varchar(150) DEFAULT NULL,
-  `pharmacy_id` int DEFAULT NULL,
-  `target_type` varchar(20) DEFAULT NULL,
-  `target_id` int DEFAULT NULL,
-  `detail` varchar(500) DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`log_id`),
-  KEY `created` (`created_at`),
-  KEY `category_created` (`category`,`created_at`),
-  KEY `pharmacy_created` (`pharmacy_id`,`created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+DROP DATABASE IF EXISTS pharmafind;
+CREATE DATABASE pharmafind;
+USE pharmafind;
+SET FOREIGN_KEY_CHECKS=0;
 
 CREATE TABLE `admins` (
   `admin_id` int NOT NULL AUTO_INCREMENT,
@@ -33,7 +20,7 @@ CREATE TABLE `customers` (
   `password_hash` varchar(255) NOT NULL,
   `full_name` varchar(150) DEFAULT NULL,
   `phone_number` varchar(30) DEFAULT NULL,
-  `email_opt_in` tinyint(1) NOT NULL DEFAULT '1',
+  `email_opt_in` tinyint(1) NOT NULL DEFAULT '0',
   `sms_opt_in` tinyint(1) NOT NULL DEFAULT '0',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `privacy_consent_at` datetime DEFAULT NULL,
@@ -43,90 +30,12 @@ CREATE TABLE `customers` (
   UNIQUE KEY `email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE `email_verifications` (
-  `verification_id` int NOT NULL AUTO_INCREMENT,
-  `account_type` varchar(20) NOT NULL,
-  `account_id` int NOT NULL,
-  `purpose` varchar(20) NOT NULL,
-  `new_email` varchar(150) DEFAULT NULL,
-  `token_hash` char(64) NOT NULL,
-  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `expires_at` datetime NOT NULL,
-  `used_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`verification_id`),
-  KEY `idx_token_hash` (`token_hash`),
-  KEY `idx_account` (`account_type`,`account_id`,`purpose`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `favorites` (
-  `customer_id` int NOT NULL,
-  `pharmacy_id` int NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`customer_id`,`pharmacy_id`),
-  KEY `pharmacy_id` (`pharmacy_id`),
-  CONSTRAINT `favorites_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE,
-  CONSTRAINT `favorites_ibfk_2` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `medicines` (
-  `medicine_id` int NOT NULL AUTO_INCREMENT,
-  `name` varchar(150) NOT NULL,
-  `generic_name` varchar(150) DEFAULT NULL,
-  `description` text,
-  `is_prescription` tinyint(1) NOT NULL DEFAULT '0',
-  PRIMARY KEY (`medicine_id`),
-  UNIQUE KEY `unique_medicine_name` (`name`),
-  UNIQUE KEY `unique_medicine` (`name`,`generic_name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `notification_log` (
-  `notification_id` int NOT NULL AUTO_INCREMENT,
-  `customer_id` int NOT NULL,
-  `pharmacy_id` int NOT NULL,
-  `medicine_id` int NOT NULL,
-  `channel` varchar(10) NOT NULL DEFAULT 'email',
-  `sent_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`notification_id`),
-  KEY `customer_id` (`customer_id`),
-  KEY `pharmacy_id` (`pharmacy_id`),
-  KEY `medicine_id` (`medicine_id`),
-  CONSTRAINT `notification_log_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`),
-  CONSTRAINT `notification_log_ibfk_2` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`),
-  CONSTRAINT `notification_log_ibfk_3` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`medicine_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `notification_subscriptions` (
-  `customer_id` int NOT NULL,
-  `pharmacy_id` int NOT NULL,
-  `medicine_id` int NOT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`customer_id`,`pharmacy_id`,`medicine_id`),
-  KEY `pharmacy_medicine` (`pharmacy_id`,`medicine_id`),
-  KEY `sub_medicine` (`medicine_id`),
-  CONSTRAINT `sub_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE,
-  CONSTRAINT `sub_medicine` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`medicine_id`) ON DELETE CASCADE,
-  CONSTRAINT `sub_pharmacy` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE `password_resets` (
-  `reset_id` int NOT NULL AUTO_INCREMENT,
-  `account_type` enum('customer','staff','admin') NOT NULL,
-  `account_id` int NOT NULL,
-  `token_hash` char(64) NOT NULL,
-  `expires_at` datetime NOT NULL,
-  `used_at` datetime DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`reset_id`),
-  UNIQUE KEY `token_hash` (`token_hash`),
-  KEY `account` (`account_type`,`account_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE `pharmacies` (
   `pharmacy_id` int NOT NULL AUTO_INCREMENT,
   `name` varchar(150) NOT NULL,
   `address` varchar(255) NOT NULL,
   `latitude` decimal(9,6) DEFAULT NULL,
-  `longitude` decimal(9,6) DEFAULT NULL,
+  `longitude` decimal(10,7) DEFAULT NULL,
   `opening_time` time DEFAULT NULL,
   `closing_time` time DEFAULT NULL,
   `contact_number` varchar(30) DEFAULT NULL,
@@ -142,15 +51,89 @@ CREATE TABLE `pharmacies` (
   `has_delivery` tinyint(1) NOT NULL DEFAULT '0',
   `senior_discount` tinyint(1) NOT NULL DEFAULT '0',
   `pwd_discount` tinyint(1) NOT NULL DEFAULT '0',
-  `payment_methods` varchar(100) DEFAULT NULL,
+  `payment_methods` varchar(200) DEFAULT NULL,
   `rejection_reason` varchar(500) DEFAULT NULL,
   PRIMARY KEY (`pharmacy_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `medicines` (
+  `medicine_id` int NOT NULL AUTO_INCREMENT,
+  `name` varchar(150) NOT NULL,
+  `generic_name` varchar(150) DEFAULT NULL,
+  `description` text,
+  `is_prescription` tinyint(1) NOT NULL DEFAULT '0',
+  PRIMARY KEY (`medicine_id`),
+  UNIQUE KEY `unique_medicine_name` (`name`),
+  UNIQUE KEY `unique_medicine` (`name`,`generic_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `activity_log` (
+  `log_id` int NOT NULL AUTO_INCREMENT,
+  `category` varchar(20) NOT NULL,
+  `action` varchar(40) NOT NULL,
+  `actor_type` varchar(10) DEFAULT NULL,
+  `actor_id` int DEFAULT NULL,
+  `actor_name` varchar(150) DEFAULT NULL,
+  `pharmacy_id` int DEFAULT NULL,
+  `target_type` varchar(20) DEFAULT NULL,
+  `target_id` int DEFAULT NULL,
+  `detail` varchar(500) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`log_id`),
+  KEY `created` (`created_at`),
+  KEY `category_created` (`category`,`created_at`),
+  KEY `pharmacy_created` (`pharmacy_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `email_verifications` (
+  `verification_id` int NOT NULL AUTO_INCREMENT,
+  `account_type` enum('customer','staff') NOT NULL,
+  `account_id` int NOT NULL,
+  `purpose` varchar(20) NOT NULL DEFAULT 'signup',
+  `new_email` varchar(150) DEFAULT NULL,
+  `token_hash` char(64) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `expires_at` datetime NOT NULL,
+  `used_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`verification_id`),
+  UNIQUE KEY `idx_token_hash` (`token_hash`),
+  KEY `idx_account` (`account_type`,`account_id`,`purpose`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `password_resets` (
+  `reset_id` int NOT NULL AUTO_INCREMENT,
+  `account_type` enum('customer','staff','admin') NOT NULL,
+  `account_id` int NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `used_at` datetime DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`reset_id`),
+  UNIQUE KEY `token_hash` (`token_hash`),
+  KEY `account` (`account_type`,`account_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `pharmacy_users` (
+  `user_id` int NOT NULL AUTO_INCREMENT,
+  `pharmacy_id` int NOT NULL,
+  `username` varchar(50) NOT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `role` enum('owner','staff') NOT NULL DEFAULT 'staff',
+  `email` varchar(150) NOT NULL,
+  `status` enum('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  `privacy_consent_at` datetime DEFAULT NULL,
+  `session_version` int NOT NULL DEFAULT '0',
+  `email_verified_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `unique_staff_email` (`email`),
+  KEY `pharmacy_id` (`pharmacy_id`),
+  CONSTRAINT `pharmacy_users_ibfk_1` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `pharmacy_medicines` (
   `pharmacy_id` int NOT NULL,
   `medicine_id` int NOT NULL,
-  `price` decimal(10,2) NOT NULL,
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00',
   `stock_qty` int NOT NULL DEFAULT '0',
   `last_updated` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`pharmacy_id`,`medicine_id`),
@@ -169,21 +152,43 @@ CREATE TABLE `pharmacy_photos` (
   CONSTRAINT `pharmacy_photos_ibfk_1` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE `pharmacy_users` (
-  `user_id` int NOT NULL AUTO_INCREMENT,
+CREATE TABLE `favorites` (
+  `customer_id` int NOT NULL,
   `pharmacy_id` int NOT NULL,
-  `username` varchar(50) NOT NULL,
-  `password_hash` varchar(255) NOT NULL,
-  `role` varchar(20) DEFAULT 'staff',
-  `email` varchar(150) DEFAULT NULL,
-  `status` enum('pending','approved','rejected') NOT NULL DEFAULT 'approved',
-  `privacy_consent_at` datetime DEFAULT NULL,
-  `session_version` int NOT NULL DEFAULT '0',
-  `email_verified_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`user_id`),
-  UNIQUE KEY `unique_staff_email` (`email`),
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`customer_id`,`pharmacy_id`),
   KEY `pharmacy_id` (`pharmacy_id`),
-  CONSTRAINT `pharmacy_users_ibfk_1` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`)
+  CONSTRAINT `favorites_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE,
+  CONSTRAINT `favorites_ibfk_2` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `notification_subscriptions` (
+  `customer_id` int NOT NULL,
+  `pharmacy_id` int NOT NULL,
+  `medicine_id` int NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`customer_id`,`pharmacy_id`,`medicine_id`),
+  KEY `pharmacy_medicine` (`pharmacy_id`,`medicine_id`),
+  KEY `sub_medicine` (`medicine_id`),
+  CONSTRAINT `sub_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE,
+  CONSTRAINT `sub_medicine` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`medicine_id`) ON DELETE CASCADE,
+  CONSTRAINT `sub_pharmacy` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `notification_log` (
+  `notification_id` int NOT NULL AUTO_INCREMENT,
+  `customer_id` int NOT NULL,
+  `pharmacy_id` int NOT NULL,
+  `medicine_id` int NOT NULL,
+  `channel` varchar(10) NOT NULL DEFAULT 'email',
+  `sent_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`notification_id`),
+  KEY `customer_id` (`customer_id`),
+  KEY `pharmacy_id` (`pharmacy_id`),
+  KEY `medicine_id` (`medicine_id`),
+  CONSTRAINT `notification_log_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`),
+  CONSTRAINT `notification_log_ibfk_2` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`),
+  CONSTRAINT `notification_log_ibfk_3` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`medicine_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `reports` (
@@ -236,3 +241,5 @@ CREATE TABLE `stock_confirmations` (
   CONSTRAINT `sc_medicine` FOREIGN KEY (`medicine_id`) REFERENCES `medicines` (`medicine_id`) ON DELETE CASCADE,
   CONSTRAINT `sc_pharmacy` FOREIGN KEY (`pharmacy_id`) REFERENCES `pharmacies` (`pharmacy_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+SET FOREIGN_KEY_CHECKS=1;
