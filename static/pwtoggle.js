@@ -9,8 +9,8 @@
     var ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.4 0-10-7-10-7a18.5 18.5 0 0 1 4.1-5.1"/><path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
 
     var css =
-        ".pf-pw{position:relative;display:block;width:100%}" +
-        ".pf-pw>input.pf-pw-input{padding-right:44px;box-sizing:border-box}" +
+        ".pf-pw{position:relative;display:block;width:100%;min-width:0;flex:1 1 auto}" +
+        ".pf-pw>input.pf-pw-input{display:block;width:100%;min-width:0;padding-right:44px;box-sizing:border-box}" +
         ".pf-pw>button.pf-pw-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);" +
         "width:32px;height:32px;display:flex;align-items:center;justify-content:center;margin:0;" +
         "padding:0!important;border:0!important;border-radius:6px;background:transparent!important;" +
