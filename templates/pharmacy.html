@@ -399,15 +399,6 @@
             });
         })();
     </script>
-    {# the pin label is worked out here, inside this block, so it can't go missing #}
-    {% set live_prices = listings|selectattr('stock_qty', 'gt', 0)|map(attribute='price')|list %}
-    {% if live_prices %}
-        {% set low = '₱%.2f'|format(live_prices|min) %}
-        {% set high = '₱%.2f'|format(live_prices|max) %}
-        {% set pin_label = low if low == high else low ~ ' – ' ~ high %}
-    {% else %}
-        {% set pin_label = pharmacy.name %}
-    {% endif %}
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
@@ -465,7 +456,7 @@
             var data = {{ {
                 'lat': pharmacy.latitude|float if pharmacy.latitude is not none else none,
                 'lng': pharmacy.longitude|float if pharmacy.longitude is not none else none,
-                'label': pin_label,
+                'name': pharmacy.name,
                 'key': carto_api_key
             }|tojson }};
             var map = L.map(mapEl, { scrollWheelZoom: false }).setView([data.lat, data.lng], 16);
@@ -474,11 +465,22 @@
                 subdomains: 'abcd',
                 maxZoom: 20
             }).addTo(map);
-            var pin = document.createElement('div');
-            pin.className = 'pf-pin';
-            pin.textContent = data.label;      // textContent, so names can't inject HTML
+
+            // plain map-pin icon: no price or text, so it looks the same for every pharmacy
+            var pinSvg =
+                '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42" aria-hidden="true">' +
+                '<path d="M16 1C8.3 1 2 7.2 2 14.8 2 25 16 41 16 41s14-16 14-26.2C30 7.2 23.7 1 16 1z" ' +
+                'style="fill:var(--pf-blue, #1d6fe8)" stroke="#ffffff" stroke-width="2"/>' +
+                '<circle cx="16" cy="14.5" r="5" fill="#ffffff"/>' +
+                '</svg>';
             L.marker([data.lat, data.lng], {
-                icon: L.divIcon({ className: '', html: pin, iconSize: [0, 0], iconAnchor: [0, 0] })
+                title: data.name,
+                icon: L.divIcon({
+                    className: '',
+                    html: pinSvg,
+                    iconSize: [32, 42],
+                    iconAnchor: [16, 41]
+                })
             }).addTo(map);
         }
     })();
