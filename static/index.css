@@ -503,5 +503,19 @@ a.hx-heart { display: block; }
 .hx-panel,
 .hx-band {
     position: relative !important;
-    z-index: 30 !important;
+    z-index: 2 !important;
+}
+
+header,
+nav,
+.site-header,
+.navbar,
+.topbar {
+    position: relative;
+    z-index: 100;
+}
+
+.pf-topbar {
+    position: relative !important;
+    z-index: 100 !important;
 }
