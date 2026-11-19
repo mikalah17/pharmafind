@@ -1167,6 +1167,7 @@ def index():
         prev_url=None,
         next_url=None,
         query="",
+        area="",
         in_stock_only=False,
         open_now=False,
         min_price="",
@@ -1395,6 +1396,7 @@ def find_alternatives(cur, matched):
 @app.route("/search")
 def search():
     query = request.args.get("q", "").strip()[:200]
+    area = request.args.get("area", "").strip()[:100]  
     in_stock_only = request.args.get("in_stock_only") == "on"
     open_now = request.args.get("open_now") == "on"
     sort_by = request.args.get("sort_by", "relevance")
@@ -1470,7 +1472,10 @@ def search():
             for w in term_words(terms[0]):
                 sql += " AND (m.name LIKE %s OR m.generic_name LIKE %s OR p.name LIKE %s OR p.address LIKE %s)"
                 params += [like_pattern(w)] * 4
-
+        if area:
+            for w in term_words(area):
+                sql += " AND (p.address LIKE %s OR p.name LIKE %s)"
+                params += [like_pattern(w)] * 2
         if in_stock_only:
             sql += " AND pm.stock_qty > 0"
         if min_price_val is not None:
@@ -1622,6 +1627,7 @@ def search():
         prev_url=page_url(page - 1) if page > 1 else None,
         next_url=page_url(page + 1) if page < pages else None,
         query=query,
+        area=area,
         in_stock_only=in_stock_only,
         open_now=open_now,
         min_price=min_price,

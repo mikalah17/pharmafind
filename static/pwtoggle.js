@@ -8,8 +8,11 @@
     var ICON_SHOW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
     var ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.4 0-10-7-10-7a18.5 18.5 0 0 1 4.1-5.1"/><path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
 
+    /* The svg rule below resets margin and colour on purpose: admin.css has
+       ".pf-input svg { margin-left: 22px; color: #8da2b5 }" for the lock icon, and that
+       rule also matches the eye icon, which pushed it to the right edge. */
     var css =
-        ".pf-pw{position:relative;display:block;width:100%;min-width:0;flex:1 1 auto}" +
+        ".pf-pw{position:relative;display:block;width:100%;height:100%;min-width:0;flex:1 1 auto}" +
         ".pf-pw>input.pf-pw-input{display:block;width:100%;min-width:0;padding-right:44px;box-sizing:border-box}" +
         ".pf-pw>button.pf-pw-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);" +
         "width:32px;height:32px;display:flex;align-items:center;justify-content:center;margin:0;" +
@@ -17,7 +20,7 @@
         "box-shadow:none!important;color:var(--pf-ink-2,#5b6b7a);cursor:pointer;line-height:0}" +
         ".pf-pw>button.pf-pw-btn:hover{color:var(--pf-blue,#0a72c8);background:rgba(10,114,200,.08)!important}" +
         ".pf-pw>button.pf-pw-btn:focus-visible{outline:2px solid var(--pf-blue,#0a72c8);outline-offset:1px}" +
-        ".pf-pw>button.pf-pw-btn svg{width:20px;height:20px;display:block}";
+        ".pf-pw>button.pf-pw-btn svg{width:20px;height:20px;display:block;flex:none;margin:0;color:inherit}";
 
     function injectStyle() {
         var el = document.createElement("style");
