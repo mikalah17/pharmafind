@@ -63,6 +63,26 @@
             </label>
         </section>
 
+        {# ---------- Opening days and hours ---------- #}
+<section class="pr-card">
+    <h2 class="pr-card-title">Opening days and hours</h2>
+    {% set picked = form.getlist('days_open') if form else ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}
+    <div class="pr-days" role="group" aria-label="Days open">
+        {% for code in day_codes %}
+            <label class="pr-day" title="{{ day_names[code] }}">
+                <input type="checkbox" name="days_open" value="{{ code }}" {{ 'checked' if code in picked }}>
+                <span>{{ code }}</span>
+            </label>
+        {% endfor %}
+    </div>
+    <div class="pr-row">
+        {{ field('Opening time', 'opening_time', form.get('opening_time', ''), 'time', 'id="openTime"') }}
+        {{ field('Closing time', 'closing_time', form.get('closing_time', ''), 'time', 'id="closeTime"') }}
+    </div>
+    <label class="pr-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if form.get('is_24h') }}><span>Open 24 hours on the days above</span></label>
+    <p class="pr-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>
+</section>
+
         {# ---------- Business documents ---------- #}
         <section class="pr-card">
             <h2 class="pr-card-title">Business Documents</h2>
@@ -111,14 +131,18 @@
             {{ field('Phone number', 'owner_phone', form.get('owner_phone', ''), 'tel', 'maxlength="30" autocomplete="tel"') }}
             <label class="pr-field has-eye">
                 <span>Create pharmacy password</span>
-                <input type="password" name="password" id="pw" minlength="8" autocomplete="new-password" required>
-                {{ eye() }}
+                <span class="pr-eyewrap">
+                    <input type="password" name="password" id="pw" minlength="8" autocomplete="new-password" required>
+                    {{ eye() }}
+                </span>
                 <small>At least 8 characters. Use the eye icon to show or hide.</small>
             </label>
             <label class="pr-field has-eye">
                 <span>Confirm pharmacy password</span>
-                <input type="password" name="password_confirm" id="pw2" minlength="8" autocomplete="new-password" required>
-                {{ eye() }}
+                <span class="pr-eyewrap">
+                    <input type="password" name="password_confirm" id="pw2" minlength="8" autocomplete="new-password" required>
+                    {{ eye() }}
+                </span>
             </label>
             <div class="pr-checks">
                 <label class="pr-check"><input type="checkbox" name="authorized" value="1" required><span>I am authorized to register and manage this pharmacy.</span></label>
@@ -163,6 +187,13 @@
             input.type = input.type === 'password' ? 'text' : 'password';
         });
     });
+
+    // ---------- 24 hours: time boxes switch off ----------
+const h24 = document.getElementById('is24h');
+const times = [document.getElementById('openTime'), document.getElementById('closeTime')];
+function syncHours() { times.forEach(function (t) { t.disabled = h24.checked; }); }
+h24.addEventListener('change', syncHours);
+syncHours();
 
     // ---------- file chips ----------
     function bindFile(inputId, chipId) {

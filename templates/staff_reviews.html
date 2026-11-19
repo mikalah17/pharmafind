@@ -15,7 +15,7 @@
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#0a72c8" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>
     <div>
         <strong>Need to flag harmful content?</strong>
-        <span>Only PharmaFind administrators decide moderation. Staff can reply to reviews but cannot remove customer feedback.</span>
+     <span>You can report a review to PharmaFind administrators, who decide whether it is removed. Staff can reply to reviews but cannot remove customer feedback.</span>
     </div>
 </div>
 
@@ -39,6 +39,38 @@
     <p class="sw-review-actions">
         <button type="button" class="sw-linkbtn" data-reply-open="reply-{{ rv.review_id }}" aria-controls="reply-{{ rv.review_id }}" aria-expanded="{{ 'true' if is_open else 'false' }}">Reply to this review →</button>
     </p>
+    {% endif %}
+        {% if rv.pharmacy_reported %}
+    <p class="sw-review-actions"><span class="sw-pill">Reported · under review</span></p>
+    {% else %}
+    <details class="sw-report">
+        <summary class="sw-linkbtn is-danger">Report this review</summary>
+        <form action="{{ url_for('staff_report_review', review_id=rv.review_id) }}" method="post" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('staff_reviews', tab=tab if tab != 'all' else None, page=page if page > 1 else None) }}">
+            <div class="sw-fieldwrap">
+                <label class="sw-field">
+                    <span>Reason · required</span>
+                    <select name="reason" required>
+                        <option value="" hidden>Choose a reason</option>
+                        <option value="Spam">Spam</option>
+                        <option value="Offensive content">Offensive or inappropriate</option>
+                        <option value="Fake review">Fake review</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </label>
+            </div>
+            <div class="sw-fieldwrap">
+                <label class="sw-field">
+                    <span>Details · optional</span>
+                    <textarea name="comment" maxlength="1000"></textarea>
+                </label>
+            </div>
+            <div class="sw-dialog-actions">
+                <button type="submit" class="sw-btn">Submit report</button>
+            </div>
+        </form>
+    </details>
     {% endif %}
 </article>
 

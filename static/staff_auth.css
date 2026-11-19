@@ -64,7 +64,9 @@
 .sa-field input:focus, .sa-field select:focus { outline: 0; }
 .sa-field:focus-within { border-color: var(--pf-blue, #0a72c8); }
 .sa-field small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--pf-ink-2, #5b6b7a); }
-.sa-eye { position: absolute; right: 16px; top: 18px; padding: 4px; border: 0; background: none; color: #7a8a98; cursor: pointer; }
+.sa-eyewrap { display: block; position: relative; margin-top: 6px; }
+.sa-field .sa-eyewrap input { margin-top: 0; padding-right: 40px; }
+.sa-eye { position: absolute; right: -2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; padding: 4px; border: 0; background: none; color: #7a8a98; cursor: pointer; line-height: 0; }
 .sa-eye svg { width: 24px; height: 24px; }
 .sa-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
 .sa-drop { display: block; margin-top: 8px; padding: 26px; border: 1.5px dashed #b7d6e6; border-radius: 12px; background: #f2f8fc; text-align: center; cursor: pointer; }

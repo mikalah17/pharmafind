@@ -234,9 +234,10 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
-        cur.execute("SELECT created_at FROM reports WHERE report_id = %s", (report_id,))
+        cur.execute("SELECT created_at, staff_user_id FROM reports WHERE report_id = %s", (report_id,))
         created = cur.fetchone()
         ref = report_reference(report_id, created["created_at"] if created else None)
+        reporter = "A pharmacy" if created and created["staff_user_id"] else "A customer"
 
         cur.execute("SELECT email FROM admins WHERE email IS NOT NULL AND email <> ''")
         admin_emails = [row["email"] for row in cur.fetchall()]
@@ -267,7 +268,7 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
         conn.close()
 
     lines = [
-        f"A customer reported {what}.",
+        f"{reporter} reported {what}.",
         "",
         f"Reference: {ref}",
         f"Reason: {reason}",

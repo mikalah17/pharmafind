@@ -367,6 +367,14 @@ DOSAGE_FORMS = {"Tablet": "tablet", "Capsule": "capsule", "Syrup": "bottle",
                 "Oral Drops": "bottle", "Cream": "tube"}
 
 
+def clean_strength(value):
+    """Bare numbers get 'mg' added: '5' -> '5 mg', '2.5' -> '2.5 mg'. Anything with a unit is kept as typed."""
+    s = clean_name(value)
+    if re.fullmatch(r"\d+(\.\d+)?", s):
+        return s + " mg"
+    return s
+
+
 def med_label(name, strength):
     return f"{name} {strength}".strip()
 
@@ -376,7 +384,7 @@ def validate_medicine_form(form, allow_unset_form=False):
     v = {
         "medicine_name": clean_name(form.get("medicine_name", "")),
         "generic_name": clean_name(form.get("generic_name", "")),
-        "strength": clean_name(form.get("strength", "")),
+        "strength": clean_strength(form.get("strength", "")),
         "dosage_form": form.get("dosage_form", ""),
         "category": "rx" if form.get("category") == "rx" else "otc",
         "stock_qty": (form.get("stock_qty") or "").strip(),
@@ -945,7 +953,8 @@ def inject_config():
     # are logged in too, so they shouldn't be shown "log in to answer" / "notify me" prompts
     # that are meant for customers.
     is_guest = not (session.get("customer_id") or session.get("staff_id") or session.get("admin_id"))
-    return {"carto_api_key": os.environ.get("CARTO_API_KEY", ""), "is_guest": is_guest}
+    return {"carto_api_key": os.environ.get("CARTO_API_KEY", ""), "is_guest": is_guest,
+            "customer_email_verified": customer_email_verified}
 
 
 @app.after_request
@@ -1035,6 +1044,36 @@ def login_required(view):
         return view(*args, **kwargs)
     return wrapped
 
+def customer_email_verified():
+    """True if the logged-in customer has confirmed their email address.
+    Checked against the database every time, so confirming the email takes effect
+    straight away without logging in again."""
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return False
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT email_verified_at FROM customers WHERE customer_id = %s", (customer_id,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return bool(row and row[0])
+
+
+def verified_required(view):
+    """Like login_required, but the customer must also have confirmed their email.
+    Used for reviewing, favoriting, reporting and confirming stock."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "customer_id" not in session:
+            flash("Please log in to do that.")
+            return redirect(url_for("login", next=request.path))
+        if not customer_email_verified():
+            flash("Please confirm your email first to do that. "
+                  "Open Account to resend the confirmation link.")
+            return redirect_back()
+        return view(*args, **kwargs)
+    return wrapped
 
 def staff_login_required(view):
     @wraps(view)
@@ -1730,7 +1769,7 @@ def pharmacy_detail(pharmacy_id):
 
 
     cur.execute("""
-        SELECT r.review_id, r.rating, r.comment, r.created_at, r.reply_text, r.replied_at,
+        SELECT r.review_id, r.customer_id, r.rating, r.comment, r.created_at, r.reply_text, r.replied_at,
             c.full_name
         FROM reviews r
         JOIN customers c ON r.customer_id = c.customer_id
@@ -1817,7 +1856,7 @@ def pharmacy_detail(pharmacy_id):
 
 @app.route("/favorite/<int:pharmacy_id>", methods=["POST"])
 @limiter.limit(LIMIT_FAVORITE)
-@login_required
+@verified_required
 def toggle_favorite(pharmacy_id):
     customer_id = session["customer_id"]
     conn = get_connection()
@@ -2121,7 +2160,7 @@ def account_delete():
 
 @app.route("/review/<int:pharmacy_id>", methods=["POST"])
 @limiter.limit(LIMIT_REVIEW)
-@login_required
+@verified_required
 def submit_review(pharmacy_id):
     rating = request.form.get("rating", "")
     comment = request.form.get("comment", "").strip()[:1000]
@@ -2206,7 +2245,7 @@ def delete_my_review(pharmacy_id):
 
 @app.route("/pharmacy/<int:pharmacy_id>/report", methods=["POST"])
 @limiter.limit(LIMIT_REPORT)
-@login_required
+@verified_required
 def report_pharmacy(pharmacy_id):
     reason = request.form.get("reason", "").strip()
     comment = request.form.get("comment", "").strip()
@@ -2253,7 +2292,7 @@ def report_pharmacy(pharmacy_id):
 
 @app.route("/pharmacy/<int:pharmacy_id>/review/<int:review_id>/report", methods=["POST"])
 @limiter.limit(LIMIT_REPORT)
-@login_required
+@verified_required
 def report_review(pharmacy_id, review_id):
     reason = request.form.get("reason", "").strip()
     comment = request.form.get("comment", "").strip()
@@ -2266,13 +2305,19 @@ def report_review(pharmacy_id, review_id):
     cur = conn.cursor()
 
     cur.execute(
-        "SELECT 1 FROM reviews WHERE review_id = %s AND pharmacy_id = %s AND is_deleted = FALSE",
+            "SELECT customer_id FROM reviews WHERE review_id = %s AND pharmacy_id = %s AND is_deleted = FALSE",
         (review_id, pharmacy_id)
     )
-    if not cur.fetchone():
+    review_row = cur.fetchone()
+    if not review_row:
         cur.close()
         conn.close()
         abort(404)
+    if review_row[0] == session["customer_id"]:
+        cur.close()
+        conn.close()
+        flash("You can't report your own review.")
+        return redirect(url_for("pharmacy_detail", pharmacy_id=pharmacy_id))
 
     try:
         cur.execute(
@@ -2302,7 +2347,7 @@ def report_review(pharmacy_id, review_id):
 
 @app.route("/pharmacy/<int:pharmacy_id>/medicine/<int:medicine_id>/confirm", methods=["POST"])
 @limiter.limit(LIMIT_CONFIRM)
-@login_required
+@verified_required
 def confirm_stock(pharmacy_id, medicine_id):
     answer = request.form.get("answer")
     if answer not in ("yes", "no"):
@@ -3465,6 +3510,7 @@ def admin_reports():
         r["by"] = short_name(r["full_name"], r["email"])
         r["when"] = friendly_date(r["created_at"])
         r["ref"] = report_reference(r["report_id"], r["created_at"])
+        r["by"] = reporter_label(r)
         r["status_label"] = REPORT_STATUS_LABELS.get(r["status"], r["status"])
 
     first = (page - 1) * REPORTS_PER_PAGE + 1
@@ -3527,7 +3573,7 @@ def load_report_detail(cur, report_id):
     rp["status_label"] = REPORT_STATUS_LABELS.get(rp["status"], rp["status"])
     rp["is_open"] = rp["status"] in OPEN_REPORT_STATUSES
     rp["kind"] = "Review" if rp["target_type"] == "review" else "Listing"
-    rp["by"] = short_name(rp["full_name"], rp["email"])
+    rp["by"] = reporter_label(rp)
 
     if rp["target_type"] == "review":
         cur.execute("""
@@ -3591,6 +3637,9 @@ def admin_moderation():
             r["by"] = short_name(r["full_name"], r["email"])
             r["when"] = friendly_date(r["created_at"])
             r["status_label"] = REPORT_STATUS_LABELS.get(r["status"], r["status"])
+
+        for r in rows:
+            r["by"] = reporter_label(r)
 
         selected_id = request.args.get("report", type=int) or (rows[0]["report_id"] if rows else None)
         if selected_id:
@@ -4593,7 +4642,11 @@ def staff_reviews():
     cur.execute(
         f"""SELECT r.review_id, r.rating, r.comment, r.created_at, r.reply_text, r.replied_at,
                    c.full_name, c.email,
-                   u.prc_full_name, u.username AS replier_username, u.role AS replier_role
+                   u.prc_full_name, u.username AS replier_username, u.role AS replier_role,
+                   (SELECT COUNT(*) FROM reports x
+                      JOIN pharmacy_users xu ON xu.user_id = x.staff_user_id
+                      WHERE x.target_type = 'review' AND x.target_id = r.review_id
+                        AND xu.pharmacy_id = r.pharmacy_id) AS pharmacy_reported
             FROM reviews r
             JOIN customers c ON c.customer_id = r.customer_id
             LEFT JOIN pharmacy_users u ON u.user_id = r.replied_by
@@ -4815,6 +4868,97 @@ def staff_pharmacy_edit():
         selected_payments={k for k in (pharmacy["payment_methods"] or "").split(",") if k},
         day_codes=DAY_CODES, day_names=DAY_NAMES, picked=days_set(pharmacy["days_open"]),
     )
+
+STAFF_REPORT_REASONS = ("Spam", "Offensive content", "Fake review", "Other")
+
+
+def reporter_label(r):
+    """Who filed a report, for the admin pages: the customer's short name, or the pharmacy
+    staff member's name and pharmacy. r is a row that has report_id, full_name and email."""
+    if r.get("full_name") or r.get("email"):
+        return short_name(r["full_name"], r["email"])
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
+        """SELECT u.prc_full_name, u.username, u.role, p.name AS pharmacy_name
+           FROM reports rp
+           JOIN pharmacy_users u ON u.user_id = rp.staff_user_id
+           JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+           WHERE rp.report_id = %s""",
+        (r["report_id"],)
+    )
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    if not row:
+        return "Someone"
+    who = row["prc_full_name"] or row["username"]
+    return f"{who}, {row['pharmacy_name']} ({row['role']})"
+
+
+@app.route("/staff/review/<int:review_id>/report", methods=["POST"])
+@limiter.limit(LIMIT_REPORT)
+@staff_login_required
+def staff_report_review(review_id):
+    """A pharmacy owner or staff member reports a review of their own pharmacy to the admins."""
+    pharmacy_id = session["staff_pharmacy_id"]
+    back = safe_next(request.form.get("next"), url_for("staff_reviews"))
+    reason = request.form.get("reason", "").strip()
+    comment = request.form.get("comment", "").strip()[:1000]
+
+    if reason not in STAFF_REPORT_REASONS:
+        notify("error", "Choose a reason", "Pick why you are reporting this review.")
+        return redirect(back)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT review_id FROM reviews WHERE review_id = %s AND pharmacy_id = %s AND is_deleted = FALSE",
+        (review_id, pharmacy_id)
+    )
+    if not cur.fetchone():
+        cur.close()
+        conn.close()
+        notify("error", "Couldn't report that review", "That review is no longer available.")
+        return redirect(back)
+
+    # One report per review for the whole pharmacy, so two staff members don't file duplicates.
+    cur.execute(
+        """SELECT COUNT(*) FROM reports rp
+           JOIN pharmacy_users u ON u.user_id = rp.staff_user_id
+           WHERE rp.target_type = 'review' AND rp.target_id = %s AND u.pharmacy_id = %s""",
+        (review_id, pharmacy_id)
+    )
+    if cur.fetchone()[0]:
+        cur.close()
+        conn.close()
+        notify("info", "Already reported", "Our team will review this review.")
+        return redirect(back)
+
+    try:
+        cur.execute(
+            """INSERT INTO reports (staff_user_id, target_type, target_id, reason, comment)
+               VALUES (%s, 'review', %s, %s, %s)""",
+            (session["staff_id"], review_id, reason, comment or None)
+        )
+        report_id = cur.lastrowid
+        log_event(cur, "report", "review_reported", staff_actor(),
+                  pharmacy_id=pharmacy_id, target_type="review", target_id=review_id,
+                  detail=f"{report_reference(report_id)}: {reason}")
+        conn.commit()
+        threading.Thread(
+            target=_notify_admins_safely,
+            args=(report_id, "review", review_id, reason, comment or None),
+            daemon=True
+        ).start()
+        notify("success", "Review reported", "Our administrators will look into it.")
+    except mysql.connector.IntegrityError:
+        conn.rollback()
+        notify("info", "Already reported", "Our team will review this review.")
+    cur.close()
+    conn.close()
+    return redirect(back)
+
 
 def notify(kind, title, body=""):
     """Staff-workspace toast. kind: 'success' | 'error' | 'info'."""

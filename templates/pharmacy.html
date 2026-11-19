@@ -308,7 +308,7 @@
                     </form>
                 </details>
                 {% endif %}
-                {% if session.customer_id %}
+                {% if session.customer_id and rv.customer_id != session.customer_id %}
                 <details>
                     <summary>Report this review</summary>
                     <form action="{{ url_for('report_review', pharmacy_id=pharmacy.pharmacy_id, review_id=rv.review_id) }}" method="post">
@@ -334,7 +334,13 @@
             <button type="button" class="pf-btn-soft pf-rv-more" id="moreReviews">See all reviews ({{ reviews|length }})</button>
         {% endif %}
 
-        {% if session.customer_id %}
+        {% if session.customer_id and not customer_email_verified() %}
+        <div class="pf-review-form" id="review-form">
+            <h2 class="pf-sec-title">Leave a review</h2>
+            <p class="pf-note">Confirm your email to write reviews, favorite pharmacies, and report problems.
+                <a href="{{ url_for('account') }}">Open Account</a> to resend the confirmation link.</p>
+        </div>
+        {% elif session.customer_id %}
         <div class="pf-review-form" id="review-form">
             <h2 class="pf-sec-title">{{ 'Update your review' if my_review else 'Leave a review' }}</h2>
             <form action="{{ url_for('submit_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">

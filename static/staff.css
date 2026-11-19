@@ -514,3 +514,8 @@
     .sw-nav hr { display: block; }
     .sw .sw-side-foot { display: block; margin-top: 16px; }
 }
+
+.sw-report { margin-top: 14px; }
+.sw-report summary { display: inline-block; cursor: pointer; list-style: none; }
+.sw-report summary::-webkit-details-marker { display: none; }
+.sw-report form { margin-top: 12px; }

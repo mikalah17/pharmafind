@@ -41,17 +41,21 @@
                 <input type="email" name="email" value="{{ f.get('email', '') }}" autocomplete="email" required>
             </label>
             <div class="sa-field"><span>Create password</span>
-                <input type="password" name="password" id="pw1" minlength="8" autocomplete="new-password" required>
+                <span class="sa-eyewrap">
+                    <input type="password" name="password" id="pw1" minlength="8" autocomplete="new-password" required>
+                    <button type="button" class="sa-eye" data-eye="pw1" aria-label="Show or hide password">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                </span>
                 <small>At least 8 characters. Use the eye icon to show or hide.</small>
-                <button type="button" class="sa-eye" data-eye="pw1" aria-label="Show or hide password">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                </button>
             </div>
             <div class="sa-field"><span>Confirm password</span>
-                <input type="password" id="pw2" minlength="8" autocomplete="new-password" required>
-                <button type="button" class="sa-eye" data-eye="pw2" aria-label="Show or hide password">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                </button>
+                <span class="sa-eyewrap">
+                    <input type="password" id="pw2" minlength="8" autocomplete="new-password" required>
+                    <button type="button" class="sa-eye" data-eye="pw2" aria-label="Show or hide password">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                </span>
             </div>
             <p class="sa-error" id="pwError" role="alert">The two passwords don't match.</p>
         </section>

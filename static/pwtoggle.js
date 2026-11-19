@@ -53,8 +53,8 @@
     }
 
     function hasOwnEye(input) {
-        var label = input.closest("label");
-        return !!(label && label.querySelector("[data-eye]"));
+        var box = input.closest("label, .sa-field, .pr-field");
+        return !!(box && box.querySelector("[data-eye]"));
     }
 
     function addToggle(input) {
