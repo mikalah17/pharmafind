@@ -481,3 +481,27 @@ a.hx-heart { display: block; }
     position: relative;
     z-index: 1;
 }
+
+.hx-panel,
+.hx-band {
+    overflow: visible !important;
+}
+
+.hx-search {
+    position: relative;
+    z-index: 20;
+}
+
+.hx-filter {
+    position: relative;
+}
+
+.hx-filter-pop {
+    z-index: 50;
+}
+
+.hx-panel,
+.hx-band {
+    position: relative !important;
+    z-index: 30 !important;
+}
