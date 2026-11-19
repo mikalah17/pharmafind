@@ -1,38 +1,88 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
 
 {% block title %}Create account — PharmaFind{% endblock %}
 
+{# flashes are shown inside the card on this page #}
+{% block flash %}{% endblock %}
+
 {% block content %}
-    <div class="auth-card">
-        <h1>Create account</h1>
-        <form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Full name
-                <input type="text" name="full_name" autofocus>
+<div class="pf-auth-main">
+    <section class="pf-auth-card">
+        <p class="pf-card-brand pf-gradient-text">PharmaFind</p>
+        <h1>Create your account</h1>
+
+        {% with messages = get_flashed_messages() %}
+            {% for message in messages %}
+                <p class="pf-msg" role="alert">{{ message }}</p>
+            {% endfor %}
+        {% endwith %}
+
+        <form class="pf-form is-compact" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <label class="pf-field">
+                <span>Full Name</span>
+                <div class="pf-input no-icon">
+                    <input type="text" name="full_name" autofocus autocomplete="name">
+                </div>
             </label>
-            <label>
-                Email
-                <input type="email" name="email" required>
+
+            <label class="pf-field">
+                <span>Phone Number (Optional)</span>
+                <div class="pf-input no-icon">
+                    <input type="tel" name="phone_number" placeholder="0917-000-0000" autocomplete="tel">
+                </div>
             </label>
-            <label>
-                Password
-                <input type="password" name="password" required>
+
+            <label class="pf-field">
+                <span>Email Address</span>
+                <div class="pf-input">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <rect x="3" y="5" width="18" height="14" rx="2"/>
+                        <path d="m3.5 6.5 8.5 7 8.5-7"/>
+                    </svg>
+                    <input type="email" name="email" required autocomplete="email">
+                </div>
             </label>
-            <label>
-                Phone number (Optional)
-                <input type="tel" name="phone_number" placeholder="0917-000-0000">
+
+            <label class="pf-field">
+                <span>Password</span>
+                <div class="pf-input">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <rect x="4" y="8" width="16" height="12" rx="2"/>
+                        <path d="M8 8V6.5a4 4 0 0 1 8 0V8"/>
+                        <circle cx="12" cy="14" r="1"/>
+                    </svg>
+                    <input type="password" name="password" required minlength="8" autocomplete="new-password">
+                </div>
             </label>
-            <label class="checkbox-row">
+
+            <label class="pf-check">
                 <input type="checkbox" name="email_opt_in" checked>
-                    Email me about medicines I follow (back in stock, price changes)
+                <span>Email me about medicines I follow (back in stock, price changes)</span>
             </label>
-            <label class="checkbox-row">
+
+            <label class="pf-check">
                 <input type="checkbox" name="privacy_consent" value="1" required>
-                    I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details as described there.
+                <span>I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details as described there.</span>
             </label>
-            <button type="submit" class="btn">Create account</button>
+
+            <button type="submit" class="pf-btn-primary">Create account</button>
+
+            <p class="pf-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+            <p class="pf-switch">Registering a pharmacy? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
         </form>
-       <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a> · Registering a pharmacy? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
-    </div>
+    </section>
+
+    <aside class="pf-auth-aside">
+        <h2>Your <span class="pf-gradient-text">medicine search</span>, made simpler.</h2>
+        <p class="lead">Save favorites, follow stock and price updates by email, and share your pharmacy experience.</p>
+
+        <div class="pf-aside-note">
+            <h3>Just looking?</h3>
+            <p>You can search and compare medicines without creating an account.</p>
+        </div>
+        <a class="pf-btn-flat" href="{{ url_for('index') }}">Continue to medicine search</a>
+    </aside>
+</div>
 {% endblock %}

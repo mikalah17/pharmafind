@@ -1,0 +1,209 @@
+{% extends "staff_base.html" %}
+{% set active_nav = 'activity' %}
+
+{% block title %}Activity log — PharmaFind{% endblock %}
+
+{% block content %}
+{% set labels = {'inventory': 'Stock & price updates', 'login': 'Logins', 'pharmacy': 'Pharmacy profile', 'review': 'Reviews', 'team': 'Staff access', 'moderation': 'Admin actions'} %}
+{% set actor_labels = {'owner': 'Owner', 'staff': 'All staff'} %}
+
+{# Builds a link to this page with the given filters. Empty values are left out of the URL. #}
+{% macro log_url(category, actor, day) -%}
+{{ url_for('staff_activity', category=category or none, actor=actor or none, q=f.q or none, **{'from': day or none, 'to': day or none}) }}
+{%- endmacro %}
+
+<header class="sw-head">
+    <h1>Activity log</h1>
+    <p class="sw-sub">Owner - only view of history for {{ staff_shell().name }}. The activity log is not available to staff.</p>
+</header>
+
+<section class="sw-logcard">
+    <form class="sw-logsearch" method="get" action="{{ url_for('staff_activity') }}" role="search">
+        {% if f.category %}<input type="hidden" name="category" value="{{ f.category }}">{% endif %}
+        {% if f.actor %}<input type="hidden" name="actor" value="{{ f.actor }}">{% endif %}
+        {% if f.date_from %}<input type="hidden" name="from" value="{{ f.date_from }}"><input type="hidden" name="to" value="{{ f.date_to or f.date_from }}">{% endif %}
+        <input type="search" name="q" value="{{ f.q }}" maxlength="100" placeholder="Search by name or action" aria-label="Search the activity log">
+        <button type="submit" class="sw-btn-ghost">Search</button>
+    </form>
+
+    <div class="sw-logfilters">
+
+        <details class="sw-fbox sw-dd">
+            <summary>
+                <span class="sw-fbox-label">Action</span>
+                <span class="sw-fbox-value">{{ labels.get(f.category, 'All actions') if f.category else 'All actions' }}</span>
+            </summary>
+            <div class="sw-dd-list">
+                <a href="{{ log_url('', f.actor, f.date_from) }}" class="{{ 'is-on' if not f.category }}">All actions</a>
+                {% for c in categories %}
+                    <a href="{{ log_url(c, f.actor, f.date_from) }}" class="{{ 'is-on' if f.category == c }}">{{ labels.get(c, c|capitalize) }}</a>
+                {% endfor %}
+            </div>
+        </details>
+
+        <details class="sw-fbox sw-dd">
+            <summary>
+                <span class="sw-fbox-label">Actor</span>
+                <span class="sw-fbox-value">{{ (actor_labels.get(f.actor) or member_label or 'All team members') if f.actor else 'All team members' }}</span>
+            </summary>
+            <div class="sw-dd-list sw-dd-scroll">
+                <a href="{{ log_url(f.category, '', f.date_from) }}" class="{{ 'is-on' if not f.actor }}">All team members</a>
+                <a href="{{ log_url(f.category, 'owner', f.date_from) }}" class="{{ 'is-on' if f.actor == 'owner' }}">Owner</a>
+                <a href="{{ log_url(f.category, 'staff', f.date_from) }}" class="{{ 'is-on' if f.actor == 'staff' }}">All staff</a>
+                {% for m in members %}
+                    <a href="{{ log_url(f.category, 'u' ~ m.user_id, f.date_from) }}" class="{{ 'is-on' if f.actor == ('u' ~ m.user_id) }}">{{ m.username }}{% if m.revoked_at %} (removed){% endif %}</a>
+                {% endfor %}
+            </div>
+        </details>
+
+        <details class="sw-fbox sw-dd">
+            <summary>
+                <span class="sw-fbox-label">Date</span>
+                <span class="sw-fbox-value" id="logDateLabel">{{ f.date_from or 'Any date' }}</span>
+            </summary>
+            <div class="sw-dd-list sw-cal" id="logCal" data-selected="{{ f.date_from }}"></div>
+        </details>
+
+    </div>
+
+    {% if rows %}
+    <table class="sw-logtable">
+        <thead>
+            <tr><th>Timestamp</th><th>Action</th><th>Actor</th></tr>
+        </thead>
+        <tbody>
+        {% for l in rows %}
+            <tr>
+                <td class="when">{{ l.created_at.strftime('%d %b %Y · %I:%M %p') if l.created_at else '' }}</td>
+                <td>{{ l.text }}</td>
+                <td class="who">
+                    {% if l.actor_type == 'admin' %}Administrator
+                    {% elif l.actor_type == 'customer' %}A customer
+                    {% else %}{{ l.actor_name or 'Unknown' }} · {{ (l.actor_role or 'staff')|capitalize }}{% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    {% if pages > 1 %}
+    <div class="sw-logpager">
+        {% if prev_url %}<a href="{{ prev_url }}" aria-label="Newer">←</a>{% endif %}
+        {% for n, u in page_links %}
+            {% if n is none %}<span>…</span>
+            {% elif n == page %}<strong>{{ n }}</strong>
+            {% else %}<a href="{{ u }}">{{ n }}</a>{% endif %}
+        {% endfor %}
+        {% if next_url %}<a href="{{ next_url }}" aria-label="Older">→</a>{% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+        <p class="sw-empty sw-logempty">{{ 'No activity matches your filters.' if (f.q or f.category or f.actor or f.date_from) else 'No activity yet.' }}</p>
+        {% if f.q or f.category or f.actor or f.date_from %}
+            <p class="sw-logempty"><a href="{{ url_for('staff_activity') }}">Clear filters</a></p>
+        {% endif %}
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    /* ---------- dropdowns: only one open at a time, close on outside click / Escape ---------- */
+    var dds = document.querySelectorAll('.sw-dd');
+    dds.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (d.open) dds.forEach(function (o) { if (o !== d) o.open = false; });
+        });
+    });
+    document.addEventListener('click', function (e) {
+        dds.forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') dds.forEach(function (d) { d.open = false; });
+    });
+
+    /* ---------- calendar date picker ---------- */
+    var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                  'August', 'September', 'October', 'November', 'December'];
+    var cal = document.getElementById('logCal');
+    var label = document.getElementById('logDateLabel');
+    var selected = cal.getAttribute('data-selected') || '';
+
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+    function isoWeek(date) {
+        var d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+        d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+        var yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        return Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    }
+
+    var base = selected ? parse(selected) : new Date();
+    var viewYear = base.getFullYear(), viewMonth = base.getMonth();
+    var todayIso = iso(new Date());
+
+    if (selected) {
+        var s = parse(selected);
+        label.textContent = s.getDate() + ' ' + MONTHS[s.getMonth()].slice(0, 3) + ' ' + s.getFullYear();
+    }
+
+    function go(day) {
+        var p = new URLSearchParams(window.location.search);
+        if (day) { p.set('from', day); p.set('to', day); }
+        else { p.delete('from'); p.delete('to'); }
+        p.delete('page');
+        window.location.search = p.toString();
+    }
+
+    function render() {
+        var offset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;   // Monday first
+        var start = new Date(viewYear, viewMonth, 1 - offset);
+        var h = '<div class="sw-cal-head">' +
+                '<button type="button" class="sw-cal-nav" data-nav="-1" aria-label="Previous month">‹</button>' +
+                '<span class="sw-cal-month">' + MONTHS[viewMonth] + ' ' + viewYear + '</span>' +
+                '<button type="button" class="sw-cal-nav" data-nav="1" aria-label="Next month">›</button></div>' +
+                '<div class="sw-cal-grid"><span></span>';
+        ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].forEach(function (d) {
+            h += '<span class="sw-cal-dow">' + d + '</span>';
+        });
+        for (var w = 0; w < 6; w++) {
+            var rowStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7);
+            h += '<span class="sw-cal-wk">' + isoWeek(rowStart) + '</span>';
+            for (var i = 0; i < 7; i++) {
+                var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + i);
+                var key = iso(d);
+                var cls = 'sw-cal-day';
+                if (d.getMonth() !== viewMonth) cls += ' is-out';
+                if (i >= 5) cls += ' is-weekend';
+                if (key === todayIso) cls += ' is-today';
+                if (key === selected) cls += ' is-selected';
+                h += '<button type="button" class="' + cls + '" data-day="' + key + '">' + d.getDate() + '</button>';
+            }
+        }
+        h += '</div>';
+        if (selected) h += '<div class="sw-cal-foot"><button type="button" class="sw-linkbtn" data-clear>Clear date</button></div>';
+        cal.innerHTML = h;
+    }
+
+    cal.addEventListener('click', function (e) {
+        e.stopPropagation();   // the calendar re-renders, so don't let the outside-click handler see a detached target
+        var t = e.target.closest('button');
+        if (!t) return;
+        if (t.getAttribute('data-nav')) {
+            viewMonth += parseInt(t.getAttribute('data-nav'), 10);
+            if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+            if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+            render();
+        } else if (t.getAttribute('data-day')) {
+            go(t.getAttribute('data-day'));
+        } else if (t.hasAttribute('data-clear')) {
+            go('');
+        }
+    });
+
+    render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,167 @@
+{% extends "staff_base.html" %}
+{% set active_nav = 'reviews' %}
+{% from '_pager.html' import pager %}
+
+{% block title %}Reviews — PharmaFind{% endblock %}
+
+{% block content %}
+{% set role_label = 'Pharmacy owner' if session.staff_role == 'owner' else 'Pharmacy staff' %}
+<header class="sw-head">
+    <h1>Reviews</h1>
+    <p class="sw-sub">View and manage customer feedback and ratings for your pharmacy.</p>
+</header>
+
+<div class="sw-infobox">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#0a72c8" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>
+    <div>
+        <strong>Need to flag harmful content?</strong>
+        <span>Only PharmaFind administrators decide moderation. Staff can reply to reviews but cannot remove customer feedback.</span>
+    </div>
+</div>
+
+<nav class="sw-tabs" aria-label="Review views">
+    <a href="{{ url_for('staff_reviews') }}" class="{{ 'is-active' if tab == 'all' }}" {% if tab == 'all' %}aria-current="page"{% endif %}>All reviews ({{ counts.all }})</a>
+    <a href="{{ url_for('staff_reviews', tab='unanswered') }}" class="{{ 'is-active' if tab == 'unanswered' }}" {% if tab == 'unanswered' %}aria-current="page"{% endif %}>Unanswered ({{ counts.unanswered }})</a>
+    <a href="{{ url_for('staff_reviews', tab='replied') }}" class="{{ 'is-active' if tab == 'replied' }}" {% if tab == 'replied' %}aria-current="page"{% endif %}>Replied ({{ counts.replied }})</a>
+</nav>
+
+{% for rv in reviews %}
+{% set is_open = (open_reply == rv.review_id) %}
+<article class="sw-review{{ ' is-selected' if is_open }}" id="review-{{ rv.review_id }}">
+    <h3><span class="sw-selected" {% if not is_open %}hidden{% endif %}>Selected · </span>{{ rv.author }}</h3>
+    <div class="sw-review-meta">
+        <span class="sw-pill is-amber"><span aria-hidden="true">{{ '★' * rv.rating }}{{ '☆' * (5 - rv.rating) }}</span> · {{ rv.rating }}/5<span class="sr-only"> stars</span></span>
+        <span class="sw-pill {{ 'is-green' if rv.has_reply }}">{{ 'Replied' if rv.has_reply else 'Unanswered' }}</span>
+    </div>
+    <p class="sw-review-date">{{ rv.created_label }} · {{ pharmacy.name }} · {{ pharmacy.address }}</p>
+    {% if rv.comment %}<p class="sw-review-text">“{{ rv.comment }}”</p>{% else %}<p class="sw-hint">No written comment.</p>{% endif %}
+    {% if not rv.has_reply %}
+    <p class="sw-review-actions">
+        <button type="button" class="sw-linkbtn" data-reply-open="reply-{{ rv.review_id }}" aria-controls="reply-{{ rv.review_id }}" aria-expanded="{{ 'true' if is_open else 'false' }}">Reply to this review →</button>
+    </p>
+    {% endif %}
+</article>
+
+<section class="sw-review sw-replycard" id="reply-{{ rv.review_id }}" aria-labelledby="reply-title-{{ rv.review_id }}" {% if not is_open %}hidden{% endif %}>
+    <h3 id="reply-title-{{ rv.review_id }}">Reply to {{ rv.author }}</h3>
+    <span class="sw-pill">Public reply · {{ role_label }}</span>
+    <form action="{{ url_for('staff_review_reply', review_id=rv.review_id) }}" method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('staff_reviews', tab=tab if tab != 'all' else None, page=page if page > 1 else None) }}">
+        <div class="sw-fieldwrap">
+            <label class="sw-field">
+                <span>Your reply · required</span>
+                <textarea name="reply" required maxlength="1000" data-initial="{{ rv.reply_text or '' }}">{{ rv.reply_text or '' }}</textarea>
+            </label>
+        </div>
+        <div class="sw-infobox">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#0a72c8" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>
+            <div>
+                <strong>Write with care</strong>
+                <span>Your display name and reply time appear publicly. Do not include personal health details or promise a clinical substitute.</span>
+            </div>
+        </div>
+        <div class="sw-dialog-actions">
+            <button type="button" class="sw-btn-ghost" data-reply-cancel="reply-{{ rv.review_id }}">Cancel</button>
+            <button type="submit" class="sw-btn">{{ 'Save reply' if rv.has_reply else 'Publish reply' }}</button>
+        </div>
+    </form>
+</section>
+
+{% if rv.has_reply %}
+<article class="sw-review sw-response" aria-label="Pharmacy response to {{ rv.author }}">
+    <h3>Pharmacy response</h3>
+    <p class="sw-review-text">{{ rv.reply_text }}</p>
+    <p class="sw-response-meta">Replied by {{ rv.replied_name }} · {{ rv.replied_role }}</p>
+    {% if rv.replied_label %}<p class="sw-response-meta">{{ rv.replied_label }}</p>{% endif %}
+    <div class="sw-response-actions">
+        <button type="button" class="sw-linkbtn" data-reply-open="reply-{{ rv.review_id }}" aria-controls="reply-{{ rv.review_id }}">Edit reply</button>
+        <form action="{{ url_for('staff_review_reply', review_id=rv.review_id) }}" method="post"
+              data-confirm="Remove your reply to {{ rv.author }}?"
+              data-confirm-body="Your response will no longer be visible on the pharmacy page. You can write a new reply at any time."
+              data-confirm-tone="danger" data-confirm-yes="Remove reply" data-confirm-no="Keep reply">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ url_for('staff_reviews', tab=tab if tab != 'all' else None, page=page if page > 1 else None) }}">
+            <input type="hidden" name="action" value="remove">
+            <button type="submit" class="sw-linkbtn is-danger">Remove reply</button>
+        </form>
+    </div>
+</article>
+{% endif %}
+{% else %}
+<div class="sw-reviews-empty">
+    {% if tab == 'unanswered' %}
+        <p class="sw-empty-title">No unanswered reviews.</p>
+        <p class="sw-empty-text">Every review has a reply.</p>
+    {% elif tab == 'replied' %}
+        <p class="sw-empty-title">No replies yet.</p>
+        <p class="sw-empty-text">Replies you publish will appear here.</p>
+    {% else %}
+        <p class="sw-empty-title">Reviews are empty.</p>
+        <p class="sw-empty-text">No reviews yet. Reviews will appear here once customers share their feedback.</p>
+    {% endif %}
+</div>
+{% endfor %}
+
+{% if pages > 1 %}
+<div class="sw-reviews-foot">
+    <span>Page {{ page }} of {{ pages }} · {{ total }} review{{ '' if total == 1 else 's' }}</span>
+    {{ pager(page, pages, page_links, prev_url, next_url) }}
+</div>
+{% endif %}
+
+<script>
+(function () {
+    function setSelected(card, on) {
+        var id = card.id.replace('reply-', '');
+        var review = document.getElementById('review-' + id);
+        if (!review) return;
+        review.classList.toggle('is-selected', on);
+        var tag = review.querySelector('.sw-selected');
+        if (tag) tag.hidden = !on;
+        var btn = review.querySelector('[data-reply-open]');
+        if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    }
+    document.addEventListener('click', function (e) {
+        var open = e.target.closest('[data-reply-open]');
+        if (open) {
+            var card = document.getElementById(open.dataset.replyOpen);
+            if (!card) return;
+            document.querySelectorAll('.sw-replycard:not([hidden])').forEach(function (c) {
+                if (c !== card) { c.hidden = true; setSelected(c, false); }
+            });
+            card.hidden = false;
+            setSelected(card, true);
+            var ta = card.querySelector('textarea');
+            card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+            return;
+        }
+        var cancel = e.target.closest('[data-reply-cancel]');
+        if (cancel) {
+            var c2 = document.getElementById(cancel.dataset.replyCancel);
+            if (!c2) return;
+            var t2 = c2.querySelector('textarea');
+            if (t2) t2.value = t2.dataset.initial || '';
+            c2.hidden = true;
+            setSelected(c2, false);
+            var trigger = document.querySelector('[data-reply-open="' + c2.id + '"]');
+            if (trigger) trigger.focus();
+        }
+    });
+    // stop an empty reply before it reaches the server
+    document.querySelectorAll('.sw-replycard form').forEach(function (form) {
+        form.addEventListener('submit', function (e) {
+            var ta = form.querySelector('textarea');
+            if (ta && !ta.value.trim()) {
+                e.preventDefault();
+                if (window.pfToast) pfToast('error', 'Reply can\u2019t be empty', 'Write your reply before publishing.');
+                ta.focus();
+            }
+        });
+    });
+    var openCard = document.querySelector('.sw-replycard:not([hidden]) textarea');
+    if (openCard) openCard.focus();
+})();
+</script>
+{% endblock %}

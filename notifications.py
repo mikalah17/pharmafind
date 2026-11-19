@@ -26,6 +26,7 @@ set in .env, otherwise through SendGrid if its key is set, otherwise they are
 printed to the console.
 """
 
+import base64
 import os
 import smtplib
 from datetime import datetime
@@ -68,14 +69,23 @@ def read_unsubscribe_token(token):
         return None
 
 
-def _send_email(to_email, subject, body_text):
-    """Sends one email. Tries SMTP, then SendGrid, then prints to the console."""
+def _send_email(to_email, subject, body_text, reply_to=None, attachments=None):
+    """Sends one email. Tries SMTP, then SendGrid, then prints to the console.
+
+    reply_to: optional address that "Reply" should go to.
+    attachments: optional list of (filename, mimetype, bytes), e.g. ("shot.png", "image/png", data).
+    """
     if SMTP_USER and SMTP_PASSWORD:
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = SMTP_FROM
         msg["To"] = to_email
+        if reply_to:
+            msg["Reply-To"] = reply_to
         msg.set_content(body_text)
+        for filename, mimetype, data in (attachments or []):
+            maintype, _, subtype = mimetype.partition("/")
+            msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
         try:
             with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
                 server.starttls()
@@ -93,6 +103,14 @@ def _send_email(to_email, subject, body_text):
             "subject": subject,
             "content": [{"type": "text/plain", "value": body_text}],
         }
+        if reply_to:
+            payload["reply_to"] = {"email": reply_to}
+        if attachments:
+            payload["attachments"] = [
+                {"content": base64.b64encode(data).decode("ascii"), "filename": filename,
+                 "type": mimetype, "disposition": "attachment"}
+                for filename, mimetype, data in attachments
+            ]
         headers = {
             "Authorization": f"Bearer {SENDGRID_API_KEY}",
             "Content-Type": "application/json",
@@ -574,3 +592,39 @@ def notify_staff_access_ended(user_id, previous_status):
         "The PharmaFind Team",
     ])
     _send_email(staff["email"], subject, body)
+
+# ---------------------------------------------------------------------------
+# "Report an Issue" page: goes to the PharmaFind inbox, replies go to the user
+# ---------------------------------------------------------------------------
+
+ISSUE_REPORT_EMAIL = os.environ.get("ISSUE_REPORT_EMAIL", "pharmafind.ph@gmail.com")
+
+
+def send_issue_report(reference, name, email, category, page, message,
+                      account_label=None, screenshot=None):
+    """Emails one issue report to the PharmaFind inbox.
+
+    Reply-To is set to the user's address, so pressing Reply in Gmail answers the
+    user directly. screenshot is optional: (filename, mimetype, bytes).
+    Returns True if the email was sent."""
+    def one_line(value):
+        return " ".join(str(value or "").split())
+
+    name, email, category, page = one_line(name), one_line(email), one_line(category), one_line(page)
+    lines = [
+        f"Reference: {reference}",
+        f"Category: {category}",
+        f"From: {name} <{email}>",
+    ]
+    if account_label:
+        lines.append(f"Signed in as: {account_label}")
+    if page:
+        lines.append(f"Page: {page}")
+    lines.append(f"Screenshot: {'attached' if screenshot else 'none'}")
+    lines += ["", "Message:", message, "", "-" * 40,
+              "Press Reply to answer the user directly (Reply-To is set to their email)."]
+
+    subject = f"[PharmaFind Issue {reference}] {category}"
+    return _send_email(ISSUE_REPORT_EMAIL, subject, "\n".join(lines),
+                       reply_to=email,
+                       attachments=[screenshot] if screenshot else None)

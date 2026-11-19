@@ -1,24 +1,45 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
 
 {% block title %}Pharmacy log in — PharmaFind{% endblock %}
 
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
+{% endblock %}
+
 {% block content %}
-    <div class="auth-card">
-        <h1>Pharmacy staff log in</h1>
-        <p class="muted">This page is for pharmacy owners and staff only. Looking for medicine? <a href="{{ url_for('login') }}">Go to customer log in</a>.</p>
-        <form method="post">
+<div class="sa-wrap">
+    <div class="sa-split">
+        <form class="sa-box" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Email
-                <input type="email" name="email" required autofocus>
-            </label>
-            <label>
-                Password
-                <input type="password" name="password" required>
-            </label>
-            <button type="submit" class="btn">Log in</button>
+            <p class="sa-logo">PharmaFind</p>
+            <h1 class="sa-title">Pharmacy Log in</h1>
+            <span class="sa-chip">Owner and staff access.</span>
+
+            <label class="sa-label" for="email">Pharmacy account email</label>
+            <input class="sa-input" id="email" type="email" name="email" autocomplete="email" required autofocus>
+
+            <label class="sa-label" for="password">Password</label>
+            <input class="sa-input" id="password" type="password" name="password" autocomplete="current-password" required>
+
+            <button type="submit" class="sa-submit">Log in to pharmacy</button>
+
+            <p class="sa-links">
+                <a href="{{ url_for('forgot_password', account_type='staff') }}">Forgot password?</a>
+                <span class="dot">•</span>
+                New owner? <a href="{{ url_for('pharmacy_register') }}">Register a pharmacy</a>
+                <span class="dot">•</span>
+                Joining staff? <a href="{{ url_for('staff_register') }}">Request access</a>
+            </p>
         </form>
-        <p class="auth-switch">New pharmacy? <a href="{{ url_for('pharmacy_register') }}">Register your pharmacy</a> · Joining an existing one? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
-        <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='staff') }}">Forgot your password?</a></p>
+
+        <div class="sa-pitch">
+            <h2>Your <em>pharmacy workspace.</em></h2>
+            <p>Staff can manage pharmacy tasks and view only the features and information their assigned role allows.</p>
+            <h3>Waiting for approval?</h3>
+            <p class="sa-flush">Pending registrations and staff requests do not have management access. Use Check status to see next steps.</p>
+            <a class="sa-btn" href="{{ url_for('staff_status') }}">Check status</a>
+        </div>
     </div>
+</div>
 {% endblock %}

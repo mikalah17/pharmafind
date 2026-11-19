@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}PharmaFind{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='public.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="pf">
+
+    {% set signed_in = session.admin_id or session.staff_id or session.customer_id %}
+    {% set who = session.admin_username or session.staff_username or session.customer_name %}
+
+    <header class="pf-topbar pf-topbar-public">
+        <a class="pf-brand" href="{{ url_for('index') }}">
+            <img src="{{ url_for('static', filename='img/pharmafind_logo.png') }}" alt="">
+            <span>PharmaFind</span>
+        </a>
+
+        <nav class="pf-mainnav" aria-label="Main">
+            {% if signed_in %}
+                <a href="{{ url_for('index') }}" class="{{ 'is-active' if active_nav == 'home' }}">Home</a>
+                <a href="{{ url_for('index') }}" class="{{ 'is-active' if active_nav == 'find' }}">Find Pharmacy</a>
+                {% if session.customer_id %}
+                    <a href="{{ url_for('favorites') }}" class="{{ 'is-active' if active_nav == 'favorites' }}">Favorites</a>
+                {% endif %}
+            {% else %}
+                <a href="{{ url_for('index') }}" class="{{ 'is-active' if active_nav == 'home' }}">Home</a>
+                <a href="{{ url_for('index') }}#features">Features</a>
+                <a href="{{ url_for('join', side='pharmacy') }}" class="{{ 'is-active' if active_nav == 'join' }}">Register Your Pharmacy</a>
+            {% endif %}
+        </nav>
+
+        <div class="pf-actions">
+            {% if signed_in %}
+                <details class="pfa-user">
+                    <summary>
+                        <svg class="pfa-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                            <circle cx="16" cy="16" r="13"/>
+                            <circle cx="16" cy="13" r="4.5"/>
+                            <path d="M7.5 25.5c1.8-4 5-5.5 8.5-5.5s6.7 1.5 8.5 5.5"/>
+                        </svg>
+                        <span class="pf-who">Hi, {{ who }}!</span>
+                        <svg class="pfa-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z" fill="currentColor"/></svg>
+                    </summary>
+                    <div class="pfa-user-menu">
+                        {% if session.admin_id %}
+                            <a href="{{ url_for('admin_dashboard') }}">Dashboard</a>
+                            <a href="{{ url_for('admin_account') }}">Account</a>
+                            <a href="{{ url_for('admin_logout') }}">Log out</a>
+                        {% elif session.staff_id %}
+                            <a href="{{ url_for('staff_dashboard') }}">Dashboard</a>
+                            <a href="{{ url_for('staff_profile') }}">Profile</a>
+                            <a href="{{ url_for('staff_logout') }}">Log out</a>
+                        {% else %}
+                            <a href="{{ url_for('favorites') }}">Favorites</a>
+                            <a href="{{ url_for('account') }}">Account</a>
+                            <a href="{{ url_for('logout') }}">Log out</a>
+                        {% endif %}
+                    </div>
+                </details>
+            {% else %}
+                <a class="pf-btn-outline" href="{{ url_for('login') }}">Log In</a>
+                <a class="pf-btn-solid" href="{{ url_for('register') }}">Sign Up</a>
+            {% endif %}
+        </div>
+    </header>
+
+    {% block flash %}
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                <div class="pf-flash-stack">
+                    {% for message in messages %}
+                        <p class="pf-msg" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+    {% endblock %}
+
+    <main class="pf-page">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="pf-footer">
+        <div class="pf-footer-row">
+            <a class="pf-brand-light" href="{{ url_for('index') }}">
+                <img src="{{ url_for('static', filename='img/pharmafind_logo.png') }}" alt="">
+                PharmaFind
+            </a>
+            <nav class="pf-footer-links">
+                <a href="{{ url_for('privacy') }}">Privacy</a><span class="dot">·</span><a href="{{ url_for('report_issue', page=request.path) }}">Report an Issue</a><span class="dot">·</span><a href="{{ url_for('help_page') }}">Help</a>
+            </nav>
+        </div>
+        <p class="pf-footer-note">Stock and prices are reported by pharmacies and may be out of date. Call to confirm before going. Prescription (Rx) medicines require a valid prescription. Ask your pharmacist or doctor for medical advice.</p>
+        <p class="pf-footer-copy">© 2026 PharmaFind</p>
+    </footer>
+
+    {% include "_confirm_dialog.html" %}
+    {% block scripts %}{% endblock %}
+    <script src="{{ url_for('static', filename='pwtoggle.js') }}"></script>
+</body>
+</html>

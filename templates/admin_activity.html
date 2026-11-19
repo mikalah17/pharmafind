@@ -1,0 +1,181 @@
+{% extends "admin_base.html" %}
+{% set active_nav = 'moderation' %}
+
+{% block title %}Activity log{% endblock %}
+
+{% block content %}
+    {% macro log_url(category, d_from, d_to) -%}
+    {{ url_for('admin_activity', category=category or none, q=f.q or none, **{'from': d_from or none, 'to': d_to or none}) }}
+    {%- endmacro %}
+
+    <h1 class="pfa-page-title">Activity log</h1>
+    <p class="pfa-page-sub">Everything happening across PharmaFind, except inventory changes.</p>
+
+    <section class="pfa-panel">
+        <form class="pfa-logsearch" method="get" action="{{ url_for('admin_activity') }}" role="search">
+            {% if f.category %}<input type="hidden" name="category" value="{{ f.category }}">{% endif %}
+            {% if f.date_from %}<input type="hidden" name="from" value="{{ f.date_from }}"><input type="hidden" name="to" value="{{ f.date_to or f.date_from }}">{% endif %}
+            <input type="search" name="q" value="{{ f.q }}" maxlength="100" placeholder="Search name, pharmacy, action or detail" aria-label="Search the activity log">
+            <button type="submit" class="pfa-btn">Search</button>
+        </form>
+
+        <div class="pfa-logfilters">
+            <details class="pfa-fbox pfa-dd">
+                <summary>
+                    <span class="pfa-fbox-label">Tag</span>
+                    <span class="pfa-fbox-value">{{ f.category|capitalize if f.category else 'All tags' }}</span>
+                </summary>
+                <div class="pfa-dd-list">
+                    <a href="{{ log_url('', f.date_from, f.date_to) }}" class="{{ 'is-on' if not f.category }}">All tags</a>
+                    {% for c in categories %}
+                        <a href="{{ log_url(c, f.date_from, f.date_to) }}" class="{{ 'is-on' if f.category == c }}">{{ c|capitalize }}</a>
+                    {% endfor %}
+                </div>
+            </details>
+
+            <details class="pfa-fbox pfa-dd">
+                <summary>
+                    <span class="pfa-fbox-label">Date</span>
+                    <span class="pfa-fbox-value" id="logDateLabel">Any date</span>
+                </summary>
+                <div class="pfa-dd-list pfa-cal" id="logCal" data-from="{{ f.date_from }}" data-to="{{ f.date_to or f.date_from }}"></div>
+            </details>
+        </div>
+
+        {% if rows %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table pfa-r-table">
+                    <thead>
+                        <tr><th>When</th><th>Who</th><th>Tag</th><th>What</th><th>Pharmacy</th><th>Detail</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for a in rows %}
+                        <tr>
+                            <td>{{ a.created_at.strftime('%b %d, %Y') }}<br><span class="pfa-muted">{{ a.created_at.strftime('%I:%M %p') }}</span></td>
+                            <td>{{ a.actor_name or 'System' }}<br><span class="pfa-muted">{{ a.actor_type }}</span></td>
+                            <td><span class="pfa-v-pill is-admin">{{ a.category }}</span></td>
+                            <td class="pfa-strong">{{ a.action|replace('_', ' ')|capitalize }}</td>
+                            <td>{{ a.pharmacy_name or '—' }}</td>
+                            <td class="pfa-muted">{{ a.detail or '' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No activity matches those filters.</p>
+            {% if f.q or f.category or f.date_from %}<p class="pfa-empty"><a class="pfa-link" href="{{ url_for('admin_activity') }}">Clear filters</a></p>{% endif %}
+        {% endif %}
+
+        <div class="pfa-r-foot">
+            <p class="pfa-footnote">{{ total }} event{{ '' if total == 1 else 's' }} &nbsp;·&nbsp; Page {{ page }} of {{ pages }}</p>
+            <div class="pfa-r-nav">
+                {% if prev_url %}<a class="pfa-link" href="{{ prev_url }}">&larr; Prev</a>{% endif %}
+                {% if next_url %}<a class="pfa-link" href="{{ next_url }}">Next &rarr;</a>{% endif %}
+            </div>
+        </div>
+    </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    /* dropdowns: one open at a time, close on outside click / Escape */
+    var dds = document.querySelectorAll('.pfa-dd');
+    dds.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (d.open) dds.forEach(function (o) { if (o !== d) o.open = false; });
+        });
+    });
+    document.addEventListener('click', function (e) {
+        dds.forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') dds.forEach(function (d) { d.open = false; });
+    });
+
+    /* calendar range picker */
+    var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var cal = document.getElementById('logCal');
+    var label = document.getElementById('logDateLabel');
+    var from = cal.getAttribute('data-from') || '';
+    var to = cal.getAttribute('data-to') || '';
+    var pending = '';   // first click of a new range
+
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+    function nice(s) { var d = parse(s); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); }
+    function isoWeek(date) {
+        var d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+        d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+        var ys = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        return Math.ceil(((d - ys) / 86400000 + 1) / 7);
+    }
+
+    var base = from ? parse(from) : new Date();
+    var viewYear = base.getFullYear(), viewMonth = base.getMonth();
+    var todayIso = iso(new Date());
+
+    if (from) label.textContent = (to && to !== from) ? nice(from) + ' – ' + nice(to) : nice(from);
+
+    function go(a, b) {
+        var p = new URLSearchParams(window.location.search);
+        if (a) { p.set('from', a); p.set('to', b || a); }
+        else { p.delete('from'); p.delete('to'); }
+        p.delete('page');
+        window.location.search = p.toString();
+    }
+
+    function render() {
+        var offset = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
+        var start = new Date(viewYear, viewMonth, 1 - offset);
+        var h = '<div class="pfa-cal-head">' +
+                '<button type="button" class="pfa-cal-nav" data-nav="-1" aria-label="Previous month">‹</button>' +
+                '<span class="pfa-cal-month">' + MONTHS[viewMonth] + ' ' + viewYear + '</span>' +
+                '<button type="button" class="pfa-cal-nav" data-nav="1" aria-label="Next month">›</button></div>' +
+                '<div class="pfa-cal-grid"><span></span>';
+        ['Mo','Tu','We','Th','Fr','Sa','Su'].forEach(function (d) { h += '<span class="pfa-cal-dow">' + d + '</span>'; });
+        for (var w = 0; w < 6; w++) {
+            h += '<span class="pfa-cal-wk">' + isoWeek(new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7)) + '</span>';
+            for (var i = 0; i < 7; i++) {
+                var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + i);
+                var key = iso(d), cls = 'pfa-cal-day';
+                if (d.getMonth() !== viewMonth) cls += ' is-out';
+                if (i >= 5) cls += ' is-weekend';
+                if (key === todayIso) cls += ' is-today';
+                if (pending) { if (key === pending) cls += ' is-selected'; }
+                else if (from && key >= from && key <= (to || from)) {
+                    cls += (key === from || key === (to || from)) ? ' is-selected' : ' is-range';
+                }
+                h += '<button type="button" class="' + cls + '" data-day="' + key + '">' + d.getDate() + '</button>';
+            }
+        }
+        h += '</div>';
+        if (pending) h += '<p class="pfa-cal-hint">Now pick the end date</p>';
+        if (from || pending) h += '<div class="pfa-cal-foot"><button type="button" class="pfa-linkbtn" data-clear>Clear date</button></div>';
+        cal.innerHTML = h;
+    }
+
+    cal.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var t = e.target.closest('button');
+        if (!t) return;
+        if (t.getAttribute('data-nav')) {
+            viewMonth += parseInt(t.getAttribute('data-nav'), 10);
+            if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+            if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+            render();
+        } else if (t.getAttribute('data-day')) {
+            var day = t.getAttribute('data-day');
+            if (!pending) { pending = day; render(); }
+            else { go(pending < day ? pending : day, pending < day ? day : pending); }
+        } else if (t.hasAttribute('data-clear')) {
+            go('');
+        }
+    });
+
+    render();
+})();
+</script>
+{% endblock %}

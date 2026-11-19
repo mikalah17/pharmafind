@@ -1,0 +1,70 @@
+<dialog id="team-dialog" data-pharmacy="{{ pharmacy.name }}">
+    <form method="post" id="team-dialog-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <h2 id="team-dialog-title"></h2>
+        <p class="sw-sub" id="team-dialog-body"></p>
+        <label class="sw-field" id="team-dialog-reason-wrap" hidden>
+            <span id="team-dialog-reason-label">Reason</span>
+            <textarea name="reason" id="team-dialog-reason" maxlength="500" rows="3"></textarea>
+        </label>
+        <div class="sw-dialog-actions">
+            <button type="button" class="sw-btn-soft" id="team-dialog-cancel">Cancel</button>
+            <button type="submit" class="sw-btn" id="team-dialog-confirm"></button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+(function () {
+    var dialog = document.getElementById("team-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") { return; }
+
+    var form = document.getElementById("team-dialog-form");
+    var title = document.getElementById("team-dialog-title");
+    var body = document.getElementById("team-dialog-body");
+    var wrap = document.getElementById("team-dialog-reason-wrap");
+    var label = document.getElementById("team-dialog-reason-label");
+    var reason = document.getElementById("team-dialog-reason");
+    var confirmBtn = document.getElementById("team-dialog-confirm");
+    var pharmacy = dialog.getAttribute("data-pharmacy") || "this pharmacy";
+
+    var kinds = {
+        approve: {
+            title: function (n) { return "Approve " + n + "\u2019s access request?"; },
+            body: function (n) { return n + " will have staff access to " + pharmacy + ". Owner-only tools stay restricted."; },
+            confirm: "Confirm approval", cls: "sw-btn", reason: null
+        },
+        reject: {
+            title: function () { return "Reject this request?"; },
+            body: function (n) { return n + " will be told the request was declined."; },
+            confirm: "Confirm rejection", cls: "sw-btn sw-btn-red", reason: "Reason for rejection", required: true
+        },
+        revoke: {
+            title: function (n) { return "Revoke " + n + "\u2019s access?"; },
+            body: function (n) { return n + " will be logged out and can no longer update " + pharmacy + "."; },
+            confirm: "Revoke access", cls: "sw-btn sw-btn-red", reason: "Reason (optional)", required: false
+        }
+    };
+
+    document.addEventListener("click", function (event) {
+        var trigger = event.target.closest("[data-team-action]");
+        if (!trigger) { return; }
+        var kind = kinds[trigger.getAttribute("data-team-action")];
+        if (!kind) { return; }
+        var name = trigger.getAttribute("data-name") || "This person";
+
+        form.setAttribute("action", trigger.getAttribute("data-url"));
+        title.textContent = kind.title(name);
+        body.textContent = kind.body(name);
+        confirmBtn.textContent = kind.confirm;
+        confirmBtn.className = kind.cls;
+        reason.value = "";
+        reason.required = !!kind.required;
+        wrap.hidden = !kind.reason;
+        if (kind.reason) { label.textContent = kind.reason; }
+        dialog.showModal();
+    });
+
+    document.getElementById("team-dialog-cancel").addEventListener("click", function () { dialog.close(); });
+})();
+</script>

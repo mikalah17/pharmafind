@@ -1,0 +1,209 @@
+{% extends "admin_base.html" %}
+{% set active_nav = 'verification' %}
+
+{% block title %}Verification{% endblock %}
+
+{% block content %}
+    {% set labels = {'pending': 'Pending review', 'resubmitted': 'Resubmitted',
+                     'verified': 'Verified', 'rejected': 'Rejected'} %}
+
+    <h1 class="pfa-page-title">Verification</h1>
+    <p class="pfa-page-sub">Review business credentials before a pharmacy receives its verified badge.</p>
+
+    <div class="pfa-stats">
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Awaiting verification</div>
+            <div class="pfa-stat-num">{{ stats.awaiting }}</div>
+            <span class="pfa-stat-link">{{ stats.today }} submitted today</span>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Verified pharmacies</div>
+            <div class="pfa-stat-num">{{ stats.verified }}</div>
+            <span class="pfa-stat-link">Across Metro Manila</span>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Resubmissions</div>
+            <div class="pfa-stat-num">{{ stats.resubmissions }}</div>
+            <span class="pfa-stat-link">Ready for another review</span>
+        </div>
+    </div>
+
+    {% if tab != 'prc' %}
+
+    <div class="pfa-v-grid">
+
+        <section class="pfa-panel pfa-v-list" aria-labelledby="apps-title">
+            <h2 class="pfa-panel-title" id="apps-title">Applications</h2>
+            <nav class="pfa-v-tabs">
+                <a href="{{ url_for('admin_verification', tab='pending') }}"
+                   class="{{ 'is-on' if tab == 'pending' }}">Pending ({{ stats.awaiting }})</a>
+                <a href="{{ url_for('admin_verification', tab='reviewed') }}"
+                   class="{{ 'is-on' if tab == 'reviewed' }}">Reviewed</a>
+                <a href="{{ url_for('admin_verification', tab='prc') }}">Staff PRC ({{ stats.prc_waiting }})</a>
+            </nav>
+
+            {% for a in apps %}
+                <a class="pfa-v-item{% if selected and selected.pharmacy_id == a.pharmacy_id %} is-sel{% endif %}"
+                   href="{{ url_for('admin_verification', tab=tab, id=a.pharmacy_id) }}">
+                    <strong>{{ a.name }}</strong>
+                    <small>{{ a.owner_name or 'No owner' }} · {{ a.created_at.strftime('%b %d, %I:%M %p') }}</small>
+                    <span class="pfa-v-pill is-{{ a.state }}">{{ labels[a.state] }}</span>
+                </a>
+            {% else %}
+                <p class="pfa-empty">Nothing here.</p>
+            {% endfor %}
+        </section>
+
+        <section class="pfa-panel pfa-v-detail">
+            {% if selected %}
+                <div class="pfa-v-head">
+                    <div>
+                        <h2 class="pfa-panel-title">{{ selected.name }}</h2>
+                        <small>Submitted {{ selected.created_at.strftime('%b %d, %Y · %I:%M %p') }}</small>
+                    </div>
+                    <span class="pfa-v-pill is-{{ selected.state }}">{{ labels[selected.state] }}</span>
+                </div>
+
+                <div class="pfa-table-wrap">
+                    <table class="pfa-table">
+                        <thead><tr><th>Business detail</th><th>Submitted value</th></tr></thead>
+                        <tbody>
+                            <tr><td class="pfa-strong">Registered owner</td><td>{{ selected.owner_name or '—' }}</td></tr>
+                            <tr><td class="pfa-strong">Business address</td><td>{{ selected.address }}</td></tr>
+                            <tr><td class="pfa-strong">Business contact</td>
+                                <td>{{ selected.contact_number or '—' }}{% if selected.owner_email %} · {{ selected.owner_email }}{% endif %}</td></tr>
+                            <tr><td class="pfa-strong">FDA license number</td><td>{{ selected.fda_license_number or '—' }}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="pfa-v-permit-head">
+                    <h3>Business permit</h3>
+                    <span class="pfa-v-pill is-admin">Admin-only</span>
+                </div>
+                {% if selected.permit_photo %}
+                    <a class="pfa-v-permit" target="_blank" rel="noopener"
+                       href="{{ url_for('admin_permit_photo', pharmacy_id=selected.pharmacy_id) }}">
+                        <img src="{{ url_for('admin_permit_photo', pharmacy_id=selected.pharmacy_id) }}" alt="Business permit">
+                        <span>Open full size &nearr;</span>
+                    </a>
+                {% else %}
+                    <p class="pfa-empty">No permit photo on file.</p>
+                {% endif %}
+
+                {% set back = url_for('admin_verification', tab=tab, id=selected.pharmacy_id) %}
+
+                {% if selected.state in ('pending', 'resubmitted') %}
+                    <form class="pfa-v-actions" method="post"
+                          action="{{ url_for('admin_reject_pharmacy', pharmacy_id=selected.pharmacy_id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="{{ back }}">
+                        <label class="pfa-field">
+                            <span>Rejection reason (only needed to reject)</span>
+                            <textarea name="reason" rows="2" maxlength="500"
+                                      placeholder="What should the owner fix before resubmitting?"></textarea>
+                        </label>
+                        <div class="pfa-v-buttons">
+                            <button type="submit" class="pfa-btn pfa-btn-danger">Reject</button>
+                            <button type="submit" class="pfa-btn"
+                                    formaction="{{ url_for('admin_verify_pharmacy', pharmacy_id=selected.pharmacy_id) }}"
+                                    formnovalidate>Approve &amp; verify</button>
+                        </div>
+                    </form>
+
+                {% elif selected.state == 'verified' %}
+                    <form class="pfa-v-actions" method="post"
+                          action="{{ url_for('admin_verify_pharmacy', pharmacy_id=selected.pharmacy_id) }}"
+                          data-confirm="Remove the verified badge from {{ selected.name }}?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="{{ back }}">
+                        <div class="pfa-v-buttons">
+                            <a class="pfa-btn pfa-btn-ghost" href="{{ url_for('pharmacy_detail', pharmacy_id=selected.pharmacy_id) }}">View public page</a>
+                            <button type="submit" class="pfa-btn pfa-btn-danger">Remove verified badge</button>
+                        </div>
+                    </form>
+
+                {% else %}
+                    <div class="pfa-notice" role="note">
+                        <div>
+                            <strong>Rejected</strong>
+                            <p>{{ selected.rejection_reason }}</p>
+                        </div>
+                    </div>
+                {% endif %}
+            {% else %}
+                <p class="pfa-empty">Select an application to review it.</p>
+            {% endif %}
+        </section>
+
+    </div>
+
+    {% else %}
+
+    <section class="pfa-panel" aria-labelledby="prc-title">
+        <h2 class="pfa-panel-title" id="prc-title">Staff PRC licenses</h2>
+
+        <nav class="pfa-v-tabs">
+            <a href="{{ url_for('admin_verification', tab='pending') }}">Pending ({{ stats.awaiting }})</a>
+            <a href="{{ url_for('admin_verification', tab='reviewed') }}">Reviewed</a>
+            <a href="{{ url_for('admin_verification', tab='prc') }}" class="is-on">Staff PRC ({{ stats.prc_waiting }})</a>
+        </nav>
+
+        <div class="pfa-notice" role="note">
+            <div>
+                <strong>Check before you verify</strong>
+                <p>Compare the name and license number with the photo and with the PRC's online verification. Staff can only log in once you AND their pharmacy owner have approved them.</p>
+            </div>
+        </div>
+
+        {% if staff_prc %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table pfa-r-table">
+                    <thead>
+                        <tr><th>Staff member</th><th>Pharmacy</th><th>PRC license</th><th>Owner approval</th><th>PRC status</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for s in staff_prc %}
+                        <tr>
+                            <td>
+                                <span class="pfa-strong">{{ s.prc_full_name or s.username }}</span><br>
+                                <span class="pfa-muted">{{ s.email }}</span>
+                            </td>
+                            <td>{{ s.pharmacy_name }}</td>
+                            <td>
+                                {{ s.prc_license_number }}<br>
+                                {% if s.prc_license_photo %}
+                                    <a class="pfa-link" target="_blank" rel="noopener"
+                                       href="{{ url_for('admin_prc_photo', user_id=s.user_id) }}">View photo &nearr;</a>
+                                {% endif %}
+                            </td>
+                            <td>{{ s.status|capitalize }}</td>
+                            <td>
+                                {% if s.prc_verified_at %}
+                                    <span class="pfa-v-pill is-verified">Verified</span>
+                                {% else %}
+                                    <span class="pfa-v-pill is-pending">Not verified</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <form method="post" action="{{ url_for('admin_verify_prc', user_id=s.user_id) }}"
+                                      {% if s.prc_verified_at %}data-confirm="Remove PRC verification for {{ s.prc_full_name or s.username }}? They will be locked out of staff pages." data-confirm-yes="Remove" data-confirm-tone="danger"{% endif %}>
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ url_for('admin_verification', tab='prc') }}">
+                                    <button type="submit" class="pfa-btn pfa-btn-sm {{ 'pfa-btn-danger' if s.prc_verified_at }}">
+                                        {{ 'Remove' if s.prc_verified_at else 'Mark verified' }}
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No staff have submitted a PRC license yet.</p>
+        {% endif %}
+    </section>
+
+    {% endif %}
+{% endblock %}

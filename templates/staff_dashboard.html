@@ -1,84 +1,116 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
+{% set active_nav = 'dashboard' %}
 
-{% block title %}{{ pharmacy.name }} — Staff dashboard{% endblock %}
+{% block title %}Dashboard — {{ pharmacy.name }}{% endblock %}
 
 {% block content %}
-    <h1>{{ pharmacy.name }}</h1>
-    <p class="muted">{{ pharmacy.address }}</p>
-        {% if session.staff_role == 'owner' %}
-        <p>
-            <a href="{{ url_for('staff_team') }}">Manage team{% if pending_count %} — {{ pending_count }} waiting for approval{% endif %}</a>
-            · <a href="{{ url_for('staff_pharmacy_edit') }}">Edit pharmacy profile</a>
-            · <a href="{{ url_for('staff_activity') }}">Activity log</a>
-            · <a href="{{ url_for('pharmacy_detail', pharmacy_id=pharmacy.pharmacy_id) }}">View public page</a>
-        </p>
-    {% endif %}
+{% set first = (session.staff_username or 'there').split()[0] %}
 
-    <p><a href="{{ url_for('staff_disputed') }}">Disputed listings</a></p>
-
-    <h2>Your inventory</h2>
-    {% if listings %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Medicine</th>
-                    <th>Price</th>
-                    <th>Stock</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in listings %}
-                <tr>
-                    <td>
-                        {{ item.name }}{% if item.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
-                        {% if item.generic_name %}             
-<span class="muted">({{ item.generic_name }})</span>{% endif %}
-                    </td>
-                    <td colspan="2">
-                        <form action="{{ url_for('update_medicine_listing', pharmacy_id=pharmacy.pharmacy_id, medicine_id=item.medicine_id) }}" method="post" class="inline-update-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <span class="currency">₱</span>
-                            <input type="number" name="price" step="0.01" min="0" value="{{ item.price }}" required>
-                            <input type="number" name="stock_qty" min="0" value="{{ item.stock_qty }}" required>
-                            <button type="submit" class="btn small">Save</button>
-                        </form>
-                    </td>
-                    <td>
-                        <form action="{{ url_for('staff_inventory_remove', medicine_id=item.medicine_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small danger">Remove</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+<header class="sw-head">
+    <h1>Welcome, {{ first }}!</h1>
+    {% if is_owner %}
+        <p class="sw-sub">Here's your pharmacy at a glance. Check medicine availability, review reported listings, and manage staff access.</p>
     {% else %}
-        <div class="empty">
-            <p class="no-results">Nothing in your inventory yet.</p>
-            <p class="muted">Add a medicine below to get started.</p>
+        <p class="sw-sub">Here's your daily workspace. Check medicine availability, update stock information, and help keep your pharmacy's listings accurate.</p>
+    {% endif %}
+</header>
+
+<section class="sw-stats">
+    <article class="sw-stat">
+        <p class="sw-stat-label">Listed medicines</p>
+        <p class="sw-stat-num">{{ stats.listed }}</p>
+        <p class="sw-stat-foot"><span class="sw-green">{{ stats.in_stock }} in stock</span> · <span class="sw-red">{{ stats.out_stock }} out of stock</span></p>
+    </article>
+    <article class="sw-stat">
+        <p class="sw-stat-label">Disputed listings</p>
+        <p class="sw-stat-num">{{ disputed_count }}</p>
+        <p class="sw-stat-foot"><a href="{{ url_for('staff_disputed') }}">Review all disputed listings →</a></p>
+    </article>
+    <article class="sw-stat">
+        <p class="sw-stat-label">Ratings and reviews</p>
+        <p class="sw-stat-num">
+            {% if rating_avg %}<span class="star">★</span> {{ rating_avg }} <span class="sw-small-note">({{ rating_count }} review{{ '' if rating_count == 1 else 's' }})</span>{% else %}No reviews yet{% endif %}
+        </p>
+        <p class="sw-stat-foot"><a href="{{ url_for('staff_reviews') }}">View all pharmacy reviews →</a></p>
+    </article>
+</section>
+
+<div class="sw-cols">
+    {# ---------- needs attention ---------- #}
+    <section class="sw-card">
+        <div class="sw-card-head">
+            <h2>Needs Attention</h2>
+            <a class="sw-link" href="{{ url_for('staff_inventory') }}">View inventory</a>
         </div>
+        {% if attention %}
+            <ul class="sw-list">
+                {% for a in attention %}
+                    <li>
+                        <strong>{{ a.name }}</strong>
+                        <span class="why">{{ a.reason }}</span>
+                        <a class="sw-btn is-sm" href="{{ a.href }}">{{ a.label }}</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="sw-empty">Nothing needs attention right now.</p>
+        {% endif %}
+    </section>
+
+    {# ---------- right column, first card ---------- #}
+    {% if is_owner %}
+    <section class="sw-card">
+        <h2 class="is-big">Current pharmacy staff</h2>
+        <p class="sw-mt-18"><span class="sw-pill is-green">{{ staff_summary.approved }} approved staff</span></p>
+        {% if staff_summary.pending %}
+            <p class="sw-checklist">{{ staff_summary.pending|length }} request{{ '' if staff_summary.pending|length == 1 else 's' }} pending · {{ staff_summary.pending|join(', ') }} cannot enter the workspace until you approve access.</p>
+        {% else %}
+            <p class="sw-checklist">No staff requests are waiting.</p>
+        {% endif %}
+        <p class="sw-mt-18"><a class="sw-btn-grad" href="{{ url_for('staff_team') }}">Review staff requests</a></p>
+    </section>
     {% endif %}
 
-    {% if unlisted_medicines %}
-    <datalist id="medicineNames">
-        {% for m in unlisted_medicines %}
-            <option value="{{ m.name }}">
-        {% endfor %}
-    </datalist>
-    {% endif %}
+    {# ---------- recent activity ---------- #}
+    <section class="sw-card {{ '' if is_owner else 'is-wide' }}">
+        <h2>Recent activity</h2>
+        {% if activity %}
+            <table class="sw-log">
+                <thead><tr><th>Category / action / target</th><th>Staff</th><th>Detail / time · PHT</th></tr></thead>
+                <tbody>
+                {% for e in activity %}
+                    <tr>
+                        <td><strong class="sw-fw-500">{{ e.title }}</strong>{% if e.target %}<br>{{ e.target }}{% endif %}</td>
+                        <td>{{ e.actor }}</td>
+                        <td class="when">{% if e.detail %}{{ e.detail }} · {% endif %}{{ e.when }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="sw-empty">No activity yet.</p>
+        {% endif %}
+        {% if is_owner %}
+            <p class="sw-mt-18"><a class="sw-btn-grad" href="{{ url_for('staff_activity') }}">View pharmacy activity log →</a></p>
+        {% endif %}
+    </section>
 
-    <h2>Add a medicine</h2>
-    <form action="{{ url_for('staff_inventory_add') }}" method="post" class="add-inventory-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="text" name="medicine_name" list="medicineNames" placeholder="Medicine name" required>
-        <input type="text" name="generic_name" placeholder="Generic name (optional)">
-        <span class="currency">₱</span>
-        <input type="number" name="price" step="0.01" min="0" placeholder="Price" required>
-        <input type="number" name="stock_qty" min="0" placeholder="Stock" required>
-        <label class="pill"><input type="checkbox" name="is_prescription"> Prescription required</label>
-        <button type="submit" class="btn">Add</button>
-    </form>
-    <p class="muted form-hint">Start typing to see existing medicines, or enter a new name to add it to the catalog. The prescription checkbox only applies to new medicines; existing ones keep their setting.</p>
+    {# ---------- public profile ---------- #}
+    <section class="sw-card">
+        <h2 class="is-big">{{ 'Your public profile' if is_owner else 'Your pharmacy profile' }}</h2>
+        <p class="sw-mt-16">
+            {% if pharmacy.is_verified %}<span class="sw-pill is-green">✓ Verified pharmacy</span>{% else %}<span class="sw-pill is-amber">Verification pending</span>{% endif %}
+        </p>
+        <h3 class="sw-ready-title">{{ essentials.ready }} of {{ essentials.total }} essentials ready</h3>
+        <p class="sw-checklist">
+            {% if essentials.missing %}
+                Still missing: {{ essentials.missing|join(', ') }}.
+            {% else %}
+                Contact, address, hours, description and cover image are all in place.
+            {% endif %}
+            <br>Profile completeness is a helpful checklist, not an approval decision. Your private permit is never shown to customers.
+        </p>
+        <p class="sw-mt-18"><a class="sw-btn-grad" href="{{ url_for('staff_pharmacy_edit') }}">{{ 'Complete pharmacy profile →' if essentials.missing else 'View pharmacy profile →' }}</a></p>
+    </section>
+</div>
 {% endblock %}

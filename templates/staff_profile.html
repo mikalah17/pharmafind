@@ -1,31 +1,117 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
+{% set active_nav = 'account' %}
 
-{% block title %}Your profile — PharmaFind{% endblock %}
+{% block title %}Your account — PharmaFind{% endblock %}
 
 {% block content %}
-    <h1>Your profile</h1>
-    <p class="muted">{{ 'Owner' if me.role == 'owner' else 'Staff' }} account</p>
-    <div class="auth-card wide">
-        <h2>Name</h2>
-        <form method="post">
+<div class="sw-head">
+    <h1>Your account</h1>
+    <p class="sw-sub">Manage your profile and security settings.</p>
+</div>
+
+{# ---------- Profile ---------- #}
+<div class="sw-section">
+    <section class="sw-card is-blue">
+        <h2 class="is-big">Profile</h2>
+        <form method="post" action="{{ url_for('staff_profile') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Display name
-                <input type="text" name="username" value="{{ me.username }}" required>
+
+            <label class="sw-field">
+                <span>Full name</span>
+                <input type="text" name="username" value="{{ me.username }}" maxlength="50" required>
             </label>
-            <button type="submit" class="btn">Save name</button>
+
+            <label class="sw-field">
+                <span>Phone · optional</span>
+                <input type="tel" name="phone_number" value="{{ me.phone_number or '' }}" maxlength="30"
+                       placeholder="e.g. 0917 000 0000" autocomplete="tel">
+            </label>
+
+            <div class="sw-savebar">
+                <button type="submit" class="sw-btn">Save profile</button>
+            </div>
         </form>
+    </section>
+</div>
+
+{# ---------- Change email ---------- #}
+<div class="sw-section">
+    <section class="sw-card is-blue">
+        <h2 class="is-big">Change email address</h2>
 
         {% if me.email_verified_at %}
-            <p class="muted form-hint">&#10003; Email confirmed ({{ me.email }})</p>
+            <p class="sw-hint"><span class="sw-pill is-green">✓ Email confirmed</span></p>
         {% else %}
-            <p class="form-hint">Your email ({{ me.email }}) isn't confirmed yet.</p>
-            <form action="{{ url_for('staff_resend_verification') }}" method="post" class="fav-form">
+            <p class="sw-hint">
+                <span class="sw-pill is-amber">Email not confirmed</span>
+                &nbsp;Confirm it to get PharmaFind emails about your pharmacy.
+            </p>
+            <form action="{{ url_for('staff_resend_verification') }}" method="post" class="sw-savebar">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn small secondary">Resend confirmation email</button>
+                <button type="submit" class="sw-btn-soft is-sm">Resend confirmation email</button>
             </form>
         {% endif %}
 
-        {% include "_security_forms.html" %}
-    </div>
+        {% if pending_email %}
+            <p class="sw-hint">
+                Waiting for you to confirm <strong>{{ pending_email }}</strong>. Your login email
+                won't change until you click the link we sent there.
+            </p>
+        {% endif %}
+
+        <form method="post" action="{{ email_action }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <label class="sw-field is-locked">
+                <span>Current email address</span>
+                <input type="email" value="{{ current_email }}" disabled>
+            </label>
+
+            <label class="sw-field">
+                <span>New email address</span>
+                <input type="email" name="email" maxlength="150" required autocomplete="email">
+            </label>
+
+            <label class="sw-field">
+                <span>Current password</span>
+                <input type="password" name="password" required autocomplete="current-password">
+            </label>
+
+            <div class="sw-savebar">
+                <button type="submit" class="sw-btn">Change email</button>
+            </div>
+        </form>
+    </section>
+</div>
+
+{# ---------- Change password ---------- #}
+<div class="sw-section">
+    <section class="sw-card is-blue">
+        <h2 class="is-big">Change password</h2>
+        <p class="sw-hint">Changing your password logs you out of every other device.</p>
+
+        <form method="post" action="{{ password_action }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <label class="sw-field">
+                <span>Current password</span>
+                <input type="password" name="current" required autocomplete="current-password">
+            </label>
+
+            <label class="sw-field">
+                <span>New password</span>
+                <input type="password" name="new" minlength="8" required autocomplete="new-password">
+            </label>
+
+            <label class="sw-field">
+                <span>Confirm new password</span>
+                <input type="password" name="confirm" minlength="8" required autocomplete="new-password">
+            </label>
+
+            <div class="sw-savebar">
+                <button type="submit" class="sw-btn">Change password</button>
+            </div>
+        </form>
+    </section>
+</div>
 {% endblock %}

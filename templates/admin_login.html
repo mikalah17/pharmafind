@@ -1,22 +1,86 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Admin log in — PharmaFind</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+</head>
+<body class="pf">
 
-{% block title %}Admin log in — PharmaFind{% endblock %}
+    <header class="pf-topbar">
+        <a class="pf-brand" href="{{ url_for('index') }}">
+            <img src="{{ url_for('static', filename='img/pharmafind_logo.png') }}" alt="">
+            <span>PharmaFind</span>
+        </a>
+        <a class="pf-btn-outline" href="{{ url_for('login') }}">Log In</a>
+    </header>
 
-{% block content %}
-    <div class="auth-card">
-        <h1>Admin log in</h1>
-        <form method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Username
-                <input type="text" name="username" required autofocus>
-            </label>
-            <label>
-                Password
-                <input type="password" name="password" required>
-            </label>
-            <button type="submit" class="btn">Log in</button>
-        </form>
-                <p class="auth-switch"><a href="{{ url_for('forgot_password', account_type='admin') }}">Forgot your password?</a></p>
-    </div>
-{% endblock %}
+    <main class="pf-auth-main">
+        <section class="pf-auth-card">
+            <p class="pf-card-brand pf-gradient-text">PharmaFind</p>
+            <h1>Admin Log in</h1>
+            <span class="pf-pill">Owner and staff access.</span>
+
+            {% with messages = get_flashed_messages() %}
+                {% for message in messages %}
+                    <p class="pf-flash" role="alert">{{ message }}</p>
+                {% endfor %}
+            {% endwith %}
+
+            <form class="pf-form" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <label class="pf-field">
+                    <span>Username</span>
+                    <div class="pf-input">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <rect x="3" y="5" width="18" height="14" rx="2"/>
+                            <path d="m3.5 6.5 8.5 7 8.5-7"/>
+                        </svg>
+                        <input type="text" name="username" required autofocus autocomplete="username">
+                    </div>
+                </label>
+
+                <label class="pf-field">
+                    <span>Password</span>
+                    <div class="pf-input">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <rect x="4" y="8" width="16" height="12" rx="2"/>
+                            <path d="M8 8V6.5a4 4 0 0 1 8 0V8"/>
+                            <circle cx="12" cy="14" r="1"/>
+                        </svg>
+                        <input type="password" name="password" required autocomplete="current-password">
+                    </div>
+                </label>
+
+                <button type="submit" class="pf-btn-primary">Log in</button>
+                <a class="pf-link-center" href="{{ url_for('forgot_password', account_type='admin') }}">Forgot password?</a>
+            </form>
+        </section>
+
+        <aside class="pf-auth-aside">
+            <h2>Your <span class="pf-gradient-text">Admin Workspace.</span></h2>
+            <p>Manage pharmacy registrations, review reported listings, verify pharmacy information and oversee user access across PharmaFind.</p>
+        </aside>
+    </main>
+
+    <footer class="pf-footer">
+        <div class="pf-footer-row">
+            <a class="pf-brand-light" href="{{ url_for('index') }}">
+                <img src="{{ url_for('static', filename='img/pharmafind_logo.png') }}" alt="">
+                PharmaFind
+            </a>
+            <nav class="pf-footer-links">
+                <a href="{{ url_for('privacy') }}">Privacy</a><span class="dot">·</span><a href="{{ url_for('report_issue', page=request.path) }}">Report an Issue</a><span class="dot">·</span><a href="{{ url_for('help_page') }}">Help</a>
+            </nav>
+        </div>
+        <p class="pf-footer-note">Stock and prices are reported by pharmacies and may be out of date. Call to confirm before going. Prescription (Rx) medicines require a valid prescription. Ask your pharmacist or doctor for medical advice.</p>
+        <p class="pf-footer-copy">© 2026 PharmaFind</p>
+    </footer>
+
+    <script src="{{ url_for('static', filename='pwtoggle.js') }}"></script>
+</body>
+</html>

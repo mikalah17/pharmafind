@@ -1,0 +1,64 @@
+{% extends "admin_base.html" %}
+{% set active_nav = 'reports' %}
+
+{% block title %}Reports{% endblock %}
+
+{% block content %}
+    <h1 class="pfa-page-title">Reports</h1>
+    <p class="pfa-page-sub">Get an overview of platform performance. Monitor pharmacy activity, review listing disputes, and track staff access requests across all registered pharmacies.</p>
+
+    <section class="pfa-panel" aria-labelledby="reports-title">
+        <h2 class="pfa-panel-title" id="reports-title">Review reports</h2>
+
+        {% if rows %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table pfa-r-table">
+                    <thead>
+                        <tr><th>Reported content</th><th>Reason</th><th>Status</th><th>Action</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for r in rows %}
+                        <tr>
+                            <td>
+                                <span class="pfa-strong">{{ r.kind }} · {{ r.pharmacy_name or 'Removed pharmacy' }}</span><br>
+                                <span class="pfa-strong">Reported by {{ r.by }} · {{ r.when }}</span>
+                                <span class="pfa-muted pfa-r-ref">{{ r.ref }}</span>
+                            </td>
+                            <td>{{ r.reason }}</td>
+                            <td>{{ r.status_label }}</td>
+                            <td>
+                                {% if r.status == 'pending' or r.status == 'in_review' %}
+                                    <form method="post" action="{{ url_for('admin_report_open', report_id=r.report_id) }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="pfa-link-btn">{{ 'Review' if r.status == 'pending' else 'Open' }}</button>
+                                    </form>
+                                {% else %}
+                                    <span class="pfa-muted">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">{{ 'No open reports. Nice.' if show == 'open' else 'No closed reports yet.' }}</p>
+        {% endif %}
+
+        <div class="pfa-r-foot">
+            <p class="pfa-footnote">
+                {% if total %}{{ range_start }}–{{ range_end }} of {{ total }} reports{% else %}0 reports{% endif %}
+                &nbsp;·&nbsp; Pending &rarr; In review &rarr; Actioned or Dismissed
+            </p>
+            <div class="pfa-r-nav">
+                {% if prev_url %}<a class="pfa-link" href="{{ prev_url }}">&larr; Prev</a>{% endif %}
+                {% if next_url %}<a class="pfa-link" href="{{ next_url }}">Next &rarr;</a>{% endif %}
+                {% if show == 'open' %}
+                    <a class="pfa-link" href="{{ url_for('admin_reports', show='closed') }}">Show closed</a>
+                {% else %}
+                    <a class="pfa-link" href="{{ url_for('admin_reports') }}">Show open</a>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+{% endblock %}

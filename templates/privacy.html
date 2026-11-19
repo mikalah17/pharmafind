@@ -1,14 +1,13 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
 
 {% block title %}Privacy Policy — PharmaFind{% endblock %}
 
 {% block content %}
-    <div class="hero">
-        <h1>Privacy Policy</h1>
-        <p class="tagline">What PharmaFind collects, why, who can see it, and how to control it. Last updated: November 17, 2026.</p>
-    </div>
+<div class="pf-container">
+    <h1 class="pf-h1">Privacy Policy</h1>
+    <p class="pf-lead">What PharmaFind collects, why, who can see it, and how to control it. Last updated: November 17, 2026.</p>
 
-    <div class="auth-card wide" style="line-height:1.6;">
+    <div class="pf-doc">
         <h2>Who we are</h2>
         <p>PharmaFind helps people find which pharmacies have a medicine in stock. The person responsible for your data is our group BUILDHERS, reachable at pharmafind.ph@gmail.com. This policy follows the Philippine Data Privacy Act of 2012 (Republic Act No. 10173).</p>
 
@@ -46,4 +45,5 @@
         <h2>Changes</h2>
         <p>If we change this policy in a meaningful way, we'll update the date above and, where appropriate, tell you when you next log in.</p>
     </div>
+</div>
 {% endblock %}

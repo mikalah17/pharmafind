@@ -1,0 +1,280 @@
+{#
+  PharmaFind staff workspace shell: top bar, sidebar, footer, flash area.
+  Child pages set {% set active_nav = 'dashboard' | 'inventory' | 'disputed' | 'reviews' | 'profile' %}
+  and fill the blocks: title, head, content, scripts.
+  Needs staff_shell() from the context processor in app.py.
+
+  The TOP BAR uses the same markup and classes (pfa-*, pf-brand, pf-notif) as
+  admin_base.html, so the admin and staff top bars look identical.
+#}
+{% macro ico(n) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if n == 'dashboard' -%}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/>
+{%- elif n == 'inventory' -%}<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>
+{%- elif n == 'disputed' -%}<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>
+{%- elif n == 'reviews' -%}<path d="M4 5h16v11H9l-5 4z"/>
+{%- elif n == 'profile' -%}<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>
+{%- elif n == 'logout' -%}<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>
+{%- elif n == 'activity' -%}<path d="M3 12h4l3-7 4 14 3-7h4"/>
+{%- elif n == 'team' -%}<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5.5a3 3 0 0 1 0 5.5M18 14.8c1.8.8 3 2.6 3 5.2"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+{% set shell = staff_shell() %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Staff workspace — PharmaFind{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="sw">
+    <a class="sw-skip" href="#sw-main">Skip to content</a>
+{% if shell %}
+<header class="pfa-topbar">
+    <a class="pf-brand" href="{{ url_for('staff_dashboard') }}">
+        <img src="{{ url_for('static', filename='img/pharmafind_logo.png') }}" alt="">
+        <span>PharmaFind</span>
+    </a>
+
+    <div class="pfa-topbar-title">{{ 'Owner' if session.staff_role == 'owner' else 'Staff' }} workspace</div>
+
+    <div class="pfa-topbar-actions">
+        <button type="button" class="pfa-menu-btn" id="sw-menu-btn" aria-expanded="false" aria-controls="sw-side" aria-label="Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <details class="pf-notif">
+            <summary class="pfa-bell" aria-label="Notifications: {{ shell.alerts }} items need attention">
+                <svg class="pfa-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>
+                {% if shell.alerts %}<span class="pfa-bell-count">{{ shell.alerts if shell.alerts < 100 else '99+' }}</span>{% endif %}
+            </summary>
+            <div class="pf-notif-menu">
+                <div class="pf-notif-head">Needs attention</div>
+                {% if shell.disputed %}
+                <a class="pf-notif-item" href="{{ url_for('staff_disputed') }}">
+                    <span class="pf-notif-text"><strong>Disputed listings</strong><span>{{ shell.disputed }} listing{{ '' if shell.disputed == 1 else 's' }} flagged by customers</span></span>
+                    <span class="pf-notif-count">{{ shell.disputed if shell.disputed < 100 else '99+' }}</span>
+                </a>
+                {% endif %}
+                {% if shell.pending %}
+                <a class="pf-notif-item" href="{{ url_for('staff_team') }}">
+                    <span class="pf-notif-text"><strong>Staff requests</strong><span>{{ shell.pending }} request{{ '' if shell.pending == 1 else 's' }} waiting for your approval</span></span>
+                    <span class="pf-notif-count">{{ shell.pending if shell.pending < 100 else '99+' }}</span>
+                </a>
+                {% endif %}
+                {% if not shell.disputed and not shell.pending %}
+                <div class="pf-notif-empty">You're all caught up.</div>
+                {% endif %}
+            </div>
+        </details>
+        <span class="pfa-topbar-divider" aria-hidden="true"></span>
+        <details class="pfa-user">
+            <summary>
+                <svg class="pfa-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3.2"/><path d="M5.8 18.5c1.4-2.6 3.6-3.8 6.2-3.8s4.8 1.2 6.2 3.8"/></svg>
+                <span>{{ (session.staff_username or '').split()[:1]|join }}</span>
+                <svg class="pfa-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z" fill="currentColor"/></svg>
+            </summary>
+            <div class="pfa-user-menu">
+                <div class="pfa-user-name">{{ session.staff_username }}</div>
+                <a href="{{ url_for('staff_profile') }}">Account settings</a>
+                {% if session.staff_role == 'owner' %}
+                    <a href="{{ url_for('staff_team') }}">Staff requests{% if shell.pending %} ({{ shell.pending }}){% endif %}</a>
+                    <a href="{{ url_for('staff_activity') }}">Activity log</a>
+                {% endif %}
+                <a href="{{ url_for('pharmacy_detail', pharmacy_id=session.staff_pharmacy_id) }}">View public page</a>
+                <a href="{{ url_for('staff_logout') }}">Log out</a>
+            </div>
+        </details>
+    </div>
+</header>
+
+<div class="sw-layout">
+    <aside class="sw-side" id="sw-side">
+        <p class="sw-side-kicker">{{ 'Your workspace' if session.staff_role == 'owner' else 'Staff workspace' }}</p>
+        <p class="sw-side-name">{{ shell.name }}</p>
+        <p class="sw-side-addr">{{ shell.address }}</p>
+        {% if shell.is_verified %}
+            <span class="sw-verified">✓ Verified pharmacy</span>
+        {% else %}
+            <span class="sw-verified is-pending">Verification pending</span>
+        {% endif %}
+
+{# badge = how many things need attention on that page #}
+{% macro item(key, label, endpoint, count=0) -%}
+    <a href="{{ url_for(endpoint) }}" class="{{ 'is-active' if active_nav == key }}"{% if active_nav == key %} aria-current="page"{% endif %}>
+        {{ ico(key) }}<span>{{ label }}</span>
+        {% if count %}<span class="sw-nav-badge" aria-label="{{ count }} need attention">{{ count if count < 100 else '99+' }}</span>{% endif %}
+    </a>
+{%- endmacro %}
+
+<nav class="sw-nav" aria-label="Staff workspace">
+    {{ item('dashboard', 'Dashboard', 'staff_dashboard') }}
+    {{ item('inventory', 'Medicine inventory', 'staff_inventory') }}
+    {{ item('disputed', 'Disputed listings', 'staff_disputed', shell.disputed) }}
+    {{ item('reviews', 'Reviews', 'staff_reviews') }}
+    {% if session.staff_role == 'owner' %}
+        <hr>
+        {{ item('team', 'Staff requests', 'staff_team', shell.pending) }}
+        {{ item('activity', 'Activity log', 'staff_activity') }}
+    {% endif %}
+    <hr>
+    {{ item('profile', 'Pharmacy profile', 'staff_pharmacy_edit') }}
+    <a href="{{ url_for('staff_logout') }}">{{ ico('logout') }}<span>Log out</span></a>
+</nav>
+
+        <p class="sw-side-foot"><a href="{{ url_for('privacy') }}">Terms &amp; Privacy</a><span aria-hidden="true">|</span><a href="{{ url_for('report_issue', page=request.path) }}">Report an Issue</a><span aria-hidden="true">|</span><a href="{{ url_for('help_page') }}">Help</a></p>
+    </aside>
+
+<div class="sw-toasts" id="sw-toasts" aria-live="polite">
+    {% for cat, m in get_flashed_messages(with_categories=true) %}
+    {% set kind = 'error' if cat in ['error','danger'] else ('success' if cat == 'success' else 'info') %}
+    {% set parts = m.split('\n', 1) %}
+    <div class="sw-toast is-{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
+        {% if kind == 'success' %}<span class="sw-toast-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 12.5l3 3 5-6"/></svg></span>{% endif %}
+        <div class="sw-toast-text"><strong>{{ parts[0] }}</strong>{% if parts|length > 1 %}<span>{{ parts[1] }}</span>{% endif %}</div>
+        <button type="button" class="sw-toast-x" aria-label="Dismiss">×</button>
+    </div>
+{% endfor %}
+</div>
+
+        <main class="sw-content" id="sw-main" tabindex="-1">
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer class="sw-foot">
+            <span>
+        {% if session.staff_role == 'owner' %}Staff requests &amp; Activity Log are for owner view only. Manage only your own pharmacy.
+        {% else %}Access is limited to your assigned role. Manage daily pharmacy operations within your permissions.{% endif %}
+            </span>
+    <span>© 2026 PharmaFind</span>
+</footer>
+    </div>
+</div>
+{% endif %}
+
+<dialog id="pf-confirm" class="sw-confirm" aria-labelledby="pf-confirm-title" aria-describedby="pf-confirm-body">
+    <form method="dialog">
+        <h2 id="pf-confirm-title"></h2>
+        <p id="pf-confirm-body"></p>
+        <div class="sw-confirm-actions">
+            <button type="submit" value="no" id="pf-confirm-no" class="sw-btn-soft">Cancel</button>
+            <button type="submit" value="yes" id="pf-confirm-yes" class="sw-btn">Confirm</button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+document.addEventListener('click', function (e) {
+    var o = e.target.closest('[data-open]');
+    if (o) { var d = document.getElementById(o.dataset.open); if (d && d.showModal) d.showModal(); }
+    var c = e.target.closest('[data-close]');
+    if (c) { var dlg = c.closest('dialog'); if (dlg) dlg.close(); }
+    var t = e.target.closest('[data-toggle]');
+    if (t) { var el = document.getElementById(t.dataset.toggle); if (el) el.hidden = !el.hidden; }
+    document.querySelectorAll('.pfa-user[open], .pf-notif[open]').forEach(function (d) {
+        if (!d.contains(e.target)) d.removeAttribute('open');
+    });
+});
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('.pf-notif[open]').forEach(function (d) { d.removeAttribute('open'); });
+});
+
+(function () {
+    // ----- styled confirm (replaces window.confirm for forms with data-confirm) -----
+    var dlg = document.getElementById('pf-confirm');
+    if (dlg) {
+        var title = dlg.querySelector('#pf-confirm-title'), body = dlg.querySelector('#pf-confirm-body'),
+            yes = dlg.querySelector('#pf-confirm-yes'), no = dlg.querySelector('#pf-confirm-no'), pending = null;
+        var go = function (p) {
+            p.form.dataset.confirmed = '1';
+            if (p.form.requestSubmit) p.form.requestSubmit(p.submitter); else p.form.submit();
+        };
+        document.addEventListener('submit', function (e) {
+            var f = e.target, msg = f.getAttribute('data-confirm');
+            if (!msg || f.dataset.confirmed) return;
+            e.preventDefault();
+            var p = { form: f, submitter: e.submitter || null };
+            if (!dlg.showModal) { if (window.confirm(msg)) go(p); return; }
+            var danger = f.getAttribute('data-confirm-tone') === 'danger';
+            pending = p;
+            title.textContent = msg;
+            body.textContent = f.getAttribute('data-confirm-body') || '';
+            body.hidden = !body.textContent;
+            yes.textContent = f.getAttribute('data-confirm-yes') || 'Confirm';
+            no.textContent = f.getAttribute('data-confirm-no') || 'Cancel';
+            yes.classList.toggle('is-danger', danger);
+            dlg.classList.toggle('is-danger', danger);
+            dlg.showModal();
+            (danger ? no : yes).focus();   // destructive actions start on the safe button
+        });
+        dlg.addEventListener('close', function () {
+            var p = pending; pending = null;
+            if (p && dlg.returnValue === 'yes') go(p);
+            dlg.returnValue = '';
+        });
+        dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close('no'); });
+    }
+
+    // ----- toasts -----
+    var box = document.getElementById('sw-toasts');
+    if (!box) return;
+    function dismiss(t) {
+        if (!t || t.dataset.gone) return;
+        t.dataset.gone = '1'; t.classList.add('is-leaving');
+        setTimeout(function () { t.remove(); }, 180);
+    }
+    function arm(t) {
+        var ms = t.classList.contains('is-error') ? 10000 : 6000, timer;
+        function start() { timer = setTimeout(function () { dismiss(t); }, ms); }
+        function stop() { clearTimeout(timer); }
+        t.addEventListener('mouseenter', stop); t.addEventListener('mouseleave', start);
+        t.addEventListener('focusin', stop); t.addEventListener('focusout', start);
+        start();
+    }
+    box.querySelectorAll('.sw-toast').forEach(arm);
+    box.addEventListener('click', function (e) {
+        var x = e.target.closest('.sw-toast-x'); if (x) dismiss(x.closest('.sw-toast'));
+    });
+    // for JS-triggered toasts: pfToast('success', 'Saved', 'optional detail')
+    window.pfToast = function (kind, titleText, detail) {
+        var t = document.createElement('div');
+        t.className = 'sw-toast is-' + kind;
+        t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+        var txt = document.createElement('div'); txt.className = 'sw-toast-text';
+        var s = document.createElement('strong'); s.textContent = titleText; txt.appendChild(s);
+        if (detail) { var d = document.createElement('span'); d.textContent = detail; txt.appendChild(d); }
+        var x = document.createElement('button');
+        x.type = 'button'; x.className = 'sw-toast-x'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '×';
+        t.appendChild(txt); t.appendChild(x);
+        box.appendChild(t); arm(t);
+        while (box.children.length > 4) box.firstElementChild.remove();
+    };
+})();
+
+</script>
+<script>
+// phone menu: the sidebar becomes a panel under the top bar
+(function () {
+    var btn = document.getElementById('sw-menu-btn'), side = document.getElementById('sw-side');
+    if (!btn || !side) return;
+    function setOpen(open) {
+        side.classList.toggle('is-open', open);
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    btn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(!side.classList.contains('is-open')); });
+    document.addEventListener('click', function (e) {
+        if (side.classList.contains('is-open') && !e.target.closest('#sw-side')) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && side.classList.contains('is-open')) { setOpen(false); btn.focus(); }
+    });
+    window.addEventListener('resize', function () { if (window.innerWidth > 1000) setOpen(false); });
+})();
+</script>
+{% block scripts %}{% endblock %}
+<script src="{{ url_for('static', filename='pwtoggle.js') }}"></script>
+</body>
+</html>

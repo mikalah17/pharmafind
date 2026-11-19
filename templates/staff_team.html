@@ -1,65 +1,115 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
+{% set active_nav = 'team' %}
 
-{% block title %}Team — {{ pharmacy.name }}{% endblock %}
+{% block title %}Staff requests — {{ pharmacy.name }}{% endblock %}
 
 {% block content %}
-    <h1>Team</h1>
-    <p class="muted">{{ pharmacy.name }} — approve people who ask to manage this pharmacy.</p>
-    <p><a href="{{ url_for('staff_dashboard') }}">← Back to dashboard</a></p>
+<div class="sw-head">
+    <h1>Staff requests</h1>
+    <p class="sw-sub">Review the access requests and manage who can update {{ pharmacy.name }}.</p>
+</div>
 
-    <table class="staff-table">
+<div class="sw-req-notice">
+    <p class="sw-note-title">Owner-only view</p>
+    <p class="sw-note">Only an authorized owner of this pharmacy can view private ID details or decide its staff requests.</p>
+</div>
+
+{# ---------- pending requests ---------- #}
+<section class="sw-card sw-req-card">
+    {% if pending %}
+        <h2 class="is-big">Requests access for {{ pharmacy.name }}</h2>
+        <p class="sw-req-sub">These staff members cannot sign in until you approve their request.</p>
+
+        {% for m in pending %}
+        <div class="sw-req-row">
+            <span class="sw-req-avatar" aria-hidden="true">{{ m.initials }}</span>
+            <div class="sw-req-who">
+                <div class="sw-req-name">{{ m.username }} <span class="sw-pill is-amber">Pending</span></div>
+                <div class="sw-req-meta">{{ m.email or '—' }} · {{ pharmacy.name }} · {{ m.requested_at|stamp }}</div>
+            </div>
+            <div class="sw-req-actions">
+                <button type="button" class="sw-btn-ghost is-sm"
+                        data-team-action="reject" data-name="{{ m.username }}"
+                        data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='reject') }}">Reject</button>
+                <a class="sw-btn-soft is-sm" href="{{ url_for('staff_team_request', user_id=m.user_id) }}">View request</a>
+                <button type="button" class="sw-btn is-sm"
+                        data-team-action="approve" data-name="{{ m.username }}"
+                        data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}">✓ Approve</button>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="sw-req-empty">
+            <strong>No pending requests</strong>
+            <span>There are no staff requests waiting for review. New requests for your pharmacy will appear here.</span>
+        </div>
+    {% endif %}
+</section>
+
+{# ---------- team members ---------- #}
+<section class="sw-card sw-req-card">
+    <h2 class="is-big">{{ pharmacy.name }} Staff</h2>
+    <p class="sw-req-sub">Staff may add, update, and remove medicines.</p>
+
+    <nav class="sw-tabs sw-req-tabs" aria-label="Team members">
+        <a href="{{ url_for('staff_team', tab='approved') }}" class="{{ 'is-active' if tab == 'approved' }}">Approved ({{ groups.approved|length }})</a>
+        <a href="{{ url_for('staff_team', tab='rejected') }}" class="{{ 'is-active' if tab == 'rejected' }}">Rejected ({{ groups.rejected|length }})</a>
+        <a href="{{ url_for('staff_team', tab='revoked') }}" class="{{ 'is-active' if tab == 'revoked' }}">Revoked ({{ groups.revoked|length }})</a>
+    </nav>
+
+    {% if rows %}
+    <table class="sw-table sw-req-table">
         <thead>
             <tr>
-                <th>Name</th>
-                <th>Email</th>
+                <th>Team member</th>
                 <th>Role</th>
-                <th>PRC license</th>
-                <th>Status</th>
-                <th></th>
+                <th>{{ 'Access since' if tab == 'approved' else 'Decided on' }}</th>
+                <th>Action</th>
             </tr>
         </thead>
         <tbody>
-            {% for m in members %}
+            {% for m in rows %}
             <tr>
-                <td>{{ m.username }}</td>
-                <td>{{ m.email or '—' }}</td>
-                <td>{{ 'Owner' if m.role == 'owner' else 'Staff' }}</td>
                 <td>
-                    {% if m.prc_license_number %}
-                        {{ m.prc_license_number }}
-                        {% if m.prc_full_name %}<div class="table-sub">{{ m.prc_full_name }}</div>{% endif %}
-                        <div class="table-sub {{ '' if m.prc_verified_at else 'muted' }}">
-                            {{ 'Verified by PharmaFind' if m.prc_verified_at else 'Not yet verified' }}
-                        </div>
+                    <div class="sw-med-name">
+                        {% if m.role == 'owner' %}{{ m.username }}{% else %}<a href="{{ url_for('staff_team_request', user_id=m.user_id) }}">{{ m.username }}</a>{% endif %}
+                    </div>
+                    <div class="sw-med-sub">
+                        {% if m.role == 'owner' %}Owner{% if m.user_id == session.get('staff_id') %} · You{% endif %}{% else %}{{ m.email or '—' }}{% endif %}
+                    </div>
+                    {% if m.decision_reason and tab != 'approved' %}
+                        <div class="sw-req-note">Reason: {{ m.decision_reason }}</div>
+                    {% endif %}
+                    {% if m.role != 'owner' and tab == 'approved' and not m.prc_verified_at %}
+                        <div class="sw-req-note">Can’t log in until PharmaFind verifies their PRC license</div>
+                    {% endif %}
+                </td>
+                <td>{{ 'Full owner access' if m.role == 'owner' else 'Staff access' }}</td>
+                <td>{{ m.since }}</td>
+                <td class="actions">
+                    {% if m.role == 'owner' %}
+                        <span class="sw-link">Owner</span>
+                    {% elif tab == 'approved' %}
+                        <button type="button" class="sw-linkbtn is-red"
+                                data-team-action="revoke" data-name="{{ m.username }}"
+                                data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='revoke') }}">Revoke</button>
                     {% else %}
-                        <span class="muted">—</span>
-                    {% endif %}
-                </td>
-                <td>
-                    {{ m.status|capitalize }}
-                    {% if m.role != 'owner' and m.status == 'approved' and not m.prc_verified_at %}
-                        <div class="table-sub muted">Can't log in until PharmaFind verifies their PRC license</div>
-                    {% endif %}
-                </td>
-                <td class="admin-actions">
-                    {% if m.role != 'owner' %}
-                        {% if m.status != 'approved' %}
-                        <form action="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}" method="post">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small">Approve</button>
-                        </form>
-                        {% endif %}
-                        {% if m.status != 'rejected' %}
-                        <form action="{{ url_for('staff_team_action', user_id=m.user_id, action='reject') }}" method="post"
-                            data-confirm="Remove access for {{ m.username }}?">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small danger">Remove</button>
-                        </form>
-                        {% endif %}
+                        <button type="button" class="sw-linkbtn"
+                                data-team-action="approve" data-name="{{ m.username }}"
+                                data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}">Approve again</button>
                     {% endif %}
                 </td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    {% else %}
+        <div class="sw-req-empty">
+            <strong>Nobody here</strong>
+            <span>{{ {'approved': 'No approved team members yet.', 'rejected': 'No requests have been rejected.', 'revoked': 'No access has been revoked.'}[tab] }}</span>
+        </div>
+    {% endif %}
+</section>
+
+{% include "_team_shared.html" %}
 {% endblock %}

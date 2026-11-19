@@ -1,11 +1,69 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
+{% set active_nav = 'settings' %}
 
-{% block title %}Admin account — PharmaFind{% endblock %}
+{% block title %}Your account{% endblock %}
 
 {% block content %}
-    <h1>Admin account</h1>
-    <p class="muted">Logged in as {{ admin.username }} · <a href="{{ url_for('admin_dashboard') }}">Back to dashboard</a></p>
-    <div class="auth-card wide">
-        {% include "_security_forms.html" %}
+    <h1 class="pfa-page-title">Your account</h1>
+    <p class="pfa-page-sub">Manage your profile and security settings.</p>
+
+    <div class="pfa-cards">
+
+        <section class="pfa-card" aria-labelledby="card-profile">
+            <h2 class="pfa-card-title" id="card-profile">Profile</h2>
+            <form method="post" action="{{ url_for('admin_account_profile') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="pfa-field">
+                    <span>Full name</span>
+                    <input type="text" name="full_name" value="{{ admin.full_name or '' }}" maxlength="150" autocomplete="name">
+                </label>
+                <label class="pfa-field">
+                    <span>Phone · optional</span>
+                    <input type="tel" name="phone_number" value="{{ admin.phone_number or '' }}" maxlength="30" autocomplete="tel">
+                </label>
+                <button type="submit" class="pfa-btn">Save profile</button>
+            </form>
+        </section>
+
+        <section class="pfa-card" aria-labelledby="card-email">
+            <h2 class="pfa-card-title" id="card-email">Change email address</h2>
+            <form method="post" action="{{ email_action }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="pfa-field is-readonly">
+                    <span>Current email address</span>
+                    <input type="email" value="{{ current_email }}" readonly tabindex="-1">
+                </label>
+                <label class="pfa-field">
+                    <span>New email address</span>
+                    <input type="email" name="email" required autocomplete="email">
+                </label>
+                <label class="pfa-field">
+                    <span>Current password</span>
+                    <input type="password" name="password" required autocomplete="current-password">
+                </label>
+                <button type="submit" class="pfa-btn">Change email</button>
+            </form>
+        </section>
+
+        <section class="pfa-card" aria-labelledby="card-password">
+            <h2 class="pfa-card-title" id="card-password">Change password</h2>
+            <form method="post" action="{{ password_action }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="pfa-field">
+                    <span>Current password</span>
+                    <input type="password" name="current" required autocomplete="current-password">
+                </label>
+                <label class="pfa-field">
+                    <span>New password</span>
+                    <input type="password" name="new" required minlength="8" autocomplete="new-password">
+                </label>
+                <label class="pfa-field">
+                    <span>Confirm new password</span>
+                    <input type="password" name="confirm" required minlength="8" autocomplete="new-password">
+                </label>
+                <button type="submit" class="pfa-btn">Change password</button>
+            </form>
+        </section>
+
     </div>
 {% endblock %}

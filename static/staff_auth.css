@@ -1,0 +1,163 @@
+/* ============================================================
+   PharmaFind — staff_auth.css
+   The logged-out pharmacy pages: join (For Pharmacies), staff_login,
+   staff_register, staff_status. Loaded from {% block head %} on top of
+   public_base.html, so it uses the same --pf-* tokens (with fallbacks).
+   ============================================================ */
+
+.sa-wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 64px 24px 90px; }
+.sa-head { text-align: center; margin-bottom: 44px; }
+.sa-head h1 { margin: 0; font-size: 40px; font-weight: 600; color: #2a9fd0; line-height: 1.15; }
+.sa-head p { margin: 12px 0 0; color: var(--pf-ink-2, #5b6b7a); font-size: 16px; }
+
+/* ---------- join hub ---------- */
+.sa-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 90px 90px; gap: 0 90px; }
+.sa-card {
+    display: flex; flex-direction: column; align-items: flex-start; padding: 32px 30px 34px;
+    border-radius: 26px; color: #fff;
+    background: linear-gradient(115deg, #4f9fdc 0%, #6fb9e3 35%, #8ed8e2 100%);
+    box-shadow: 0 8px 26px rgba(20, 48, 77, .18);
+}
+.sa-card h2 { margin: 0; font-size: 23px; font-weight: 500; }
+.sa-card svg { width: 30px; height: 30px; margin: 22px 0 18px; stroke: #fff; fill: none; stroke-width: 1.6; }
+.sa-card p { margin: 0 0 22px; font-size: 16px; line-height: 1.5; }
+.sa-card .sa-fine { margin: 20px 0 0; font-size: 12.5px; opacity: .92; }
+.sa-btn, .sa-btn-light {
+    display: inline-block; padding: 14px 20px; border: 0; border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; text-decoration: none;
+}
+.sa-btn { background: var(--pf-blue, #0a72c8); color: #fff; }
+.sa-btn-light { background: #fff; color: var(--pf-blue, #0a72c8); }
+.sa-card .sa-btn-light + .sa-btn, .sa-card .sa-btn + .sa-btn-light { margin-top: 14px; }
+.sa-btn:hover, .sa-btn-light:hover { filter: brightness(1.06); text-decoration: none; }
+.sa-foot { margin-top: 56px; text-align: center; }
+.sa-foot h3 { margin: 0; font-size: 18px; font-weight: 400; color: var(--pf-blue, #0a72c8); }
+.sa-foot p { margin: 8px 0 18px; font-size: 14px; color: var(--pf-ink-2, #5b6b7a); }
+.sa-foot a.sa-pill { display: inline-block; padding: 12px 18px; border: 1px solid #b9e4f2; border-radius: 8px; background: #d6f0f8; color: var(--pf-blue, #0a72c8); font-weight: 500; box-shadow: 0 4px 10px rgba(20, 48, 77, .15); }
+
+/* ---------- login and status (card on the left, pitch on the right) ---------- */
+.sa-split { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 90px; align-items: center; }
+.sa-box { padding: 54px 48px 44px; border-radius: 34px; background: #fff; box-shadow: 0 10px 40px rgba(20, 48, 77, .14); }
+.sa-logo { margin: 0; text-align: center; font-size: 40px; font-weight: 600; background: var(--pf-gradient, linear-gradient(90deg, #0a72c8, #57c4d4)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sa-title { margin: 10px 0 0; text-align: center; font-size: 30px; font-weight: 500; color: var(--pf-navy, #14304d); }
+.sa-chip { display: block; width: max-content; margin: 16px auto 0; padding: 6px 16px; border-radius: 999px; background: linear-gradient(90deg, #5ba8de, #8ed8e2); color: #fff; font-size: 12px; font-weight: 500; }
+.sa-label { display: block; margin: 28px 0 8px; font-weight: 500; color: var(--pf-navy, #14304d); }
+.sa-input { display: block; width: 100%; padding: 17px 16px; border: 1.5px solid #cfe8f2; border-radius: 14px; background: #fff; font: inherit; font-size: 16px; }
+.sa-input:focus { outline: 0; border-color: var(--pf-blue, #0a72c8); }
+.sa-submit { display: block; width: 100%; margin-top: 32px; padding: 16px; border: 0; border-radius: 999px; background: var(--pf-gradient, linear-gradient(90deg, #0a72c8, #57c4d4)); color: #fff; font: inherit; font-size: 17px; font-weight: 500; cursor: pointer; }
+.sa-submit:hover { filter: brightness(1.07); }
+.sa-links { margin: 30px 0 0; text-align: center; font-size: 12px; color: var(--pf-ink-2, #5b6b7a); }
+.sa-links a { color: var(--pf-blue, #0a72c8); }
+.sa-links .dot { margin: 0 8px; }
+.sa-pitch h2 { margin: 0; font-size: 38px; font-weight: 600; color: var(--pf-navy, #14304d); line-height: 1.2; }
+.sa-pitch h2 em { font-style: normal; color: #45b5d6; }
+.sa-pitch > p { margin: 40px 0 0; max-width: 40ch; color: var(--pf-ink-2, #5b6b7a); line-height: 1.55; }
+.sa-pitch h3 { margin: 34px 0 6px; font-size: 20px; font-weight: 400; color: var(--pf-blue, #0a72c8); }
+.sa-pitch .sa-btn { margin-top: 18px; }
+
+/* ---------- staff sign up ---------- */
+.sa-narrow { max-width: 840px; }
+.sa-panel { margin-top: 28px; padding: 36px 40px 40px; border-radius: 22px; background: #fff; box-shadow: 0 8px 30px rgba(20, 48, 77, .12); }
+.sa-panel h2 { margin: 0 0 20px; font-size: 22px; font-weight: 500; color: var(--pf-blue, #0a72c8); }
+.sa-field { display: block; position: relative; margin-top: 16px; padding: 14px 18px; border: 1.5px solid #dbe6ee; border-radius: 12px; background: #fff; }
+.sa-field > span { display: block; font-size: 14px; color: var(--pf-blue, #0a72c8); }
+.sa-field input, .sa-field select { display: block; width: 100%; margin-top: 6px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--pf-ink, #1b2a38); }
+.sa-field input:focus, .sa-field select:focus { outline: 0; }
+.sa-field:focus-within { border-color: var(--pf-blue, #0a72c8); }
+.sa-field small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--pf-ink-2, #5b6b7a); }
+.sa-eye { position: absolute; right: 16px; top: 18px; padding: 4px; border: 0; background: none; color: #7a8a98; cursor: pointer; }
+.sa-eye svg { width: 24px; height: 24px; }
+.sa-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.sa-drop { display: block; margin-top: 8px; padding: 26px; border: 1.5px dashed #b7d6e6; border-radius: 12px; background: #f2f8fc; text-align: center; cursor: pointer; }
+.sa-drop strong { display: block; margin: 6px 0; font-weight: 500; color: var(--pf-navy, #14304d); }
+.sa-drop small { color: var(--pf-ink-2, #5b6b7a); }
+.sa-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.sa-file { display: none; margin-top: 12px; padding: 4px 12px; border-radius: 999px; background: #e5f7ef; color: #0c7a4b; font-size: 12.5px; font-weight: 500; }
+.sa-file.is-on { display: inline-block; }
+.sa-restricted { margin-top: 26px; }
+.sa-restricted h3 { margin: 0; font-size: 17px; font-weight: 500; color: var(--pf-blue, #0a72c8); }
+.sa-restricted p { margin: 6px 0 0; color: var(--pf-ink-2, #5b6b7a); }
+.sa-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; font-size: 14px; color: var(--pf-blue, #0a72c8); }
+.sa-check input { width: 18px; height: 18px; margin-top: 2px; flex: none; accent-color: var(--pf-blue, #0a72c8); }
+.sa-check a { font-weight: 600; }
+.sa-wide-submit { display: block; width: 100%; margin-top: 26px; padding: 15px; border: 0; border-radius: 8px; background: var(--pf-blue, #0a72c8); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+.sa-error { display: none; margin-top: 14px; color: #b8404a; font-size: 14px; }
+.sa-error.is-on { display: block; }
+
+/* ---------- status steps ---------- */
+.sa-steps { margin: 26px 0 0; padding: 0; list-style: none; }
+.sa-steps li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 0; border-top: 1px solid #e3edf3; }
+.sa-dot { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 600; color: #fff; }
+.sa-dot.done { background: #0c7a4b; }
+.sa-dot.waiting { background: #d98a00; }
+.sa-dot.blocked { background: #b8404a; }
+.sa-steps strong { display: block; font-weight: 500; color: var(--pf-navy, #14304d); }
+.sa-steps span { font-size: 13.5px; color: var(--pf-ink-2, #5b6b7a); }
+.sa-ready { margin: 20px 0 0; padding: 12px 16px; border-radius: 12px; background: #e5f7ef; color: #0c7a4b; }
+
+@media (max-width: 960px) {
+    .sa-cards { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .sa-split { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+    .sa-box { padding: 36px 24px 32px; }
+    .sa-pitch h2 { font-size: 30px; }
+}
+@media (max-width: 640px) {
+    .sa-wrap { padding: 36px 16px 60px; }
+    .sa-head h1 { font-size: 30px; }
+    .sa-panel { padding: 26px 18px 30px; }
+    .sa-grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ============================================================
+   JOIN PAGE FIXES  -  paste at the very BOTTOM of staff_auth.css
+   (after the @media rules is fine)
+   ============================================================ */
+
+/* Figma content width is 1200px, so the cards are 340px wide and the heading fits on one line */
+.sa-wrap--hub { max-width: 1248px; }
+.sa-wrap--hub .sa-head h1 { font-size: 32px; }
+.sa-wrap--hub .sa-head p { font-size: 15px; }
+
+/* card text sizes taken from the Figma */
+.sa-card h2 { font-size: 21px; }
+.sa-card svg { width: 26px; height: 26px; margin: 20px 0 16px; }
+.sa-card p { font-size: 14px; line-height: 1.55; }
+.sa-card .sa-fine { font-size: 11.5px; }
+
+/* The global rule ".pf a { color: inherit }" was beating .sa-btn-light, so the link inherited
+   the card's white text and showed white-on-white. Adding "a" and ".sa-card" makes these win. */
+.sa-card a.sa-btn,
+.sa-card a.sa-btn-light { padding: 12px 22px; font-size: 13.5px; border-radius: 6px; }
+.sa-card a.sa-btn { background: var(--pf-blue, #0a72c8); color: #fff; }
+.sa-card a.sa-btn-light { background: #fff; color: var(--pf-blue, #0a72c8); }
+.sa-card .sa-btn + .sa-btn-light,
+.sa-card .sa-btn-light + .sa-btn { margin-top: 22px; }
+
+/* ---------- toasts on public-shell staff pages (copy of the staff.css toast look) ---------- */
+.sw-toasts {
+    position: fixed; top: 78px; right: 20px; z-index: 60; width: min(360px, calc(100vw - 32px));
+    display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+}
+.sw-toast {
+    pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+    border: 1.5px solid; border-radius: 12px; font-size: 13px;
+    box-shadow: 0 6px 20px rgba(20, 48, 77, .15);
+}
+.sw-toast-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sw-toast-text strong { font-size: 13.5px; font-weight: 500; }
+.sw-toast-x { padding: 0 2px; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.sw-toast.is-info    { background: #e8f4fb; border-color: #1a9ad6; color: #0a5f9e; }
+.sw-toast.is-success { background: #e5f7ef; border-color: #2f9e6b; color: #1f7a52; }
+.sw-toast.is-error   { background: #fde8ea; border-color: #e8737c; color: #b4232f; }
+.sw-toast.is-leaving { opacity: 0; transform: translateX(12px); transition: opacity .18s, transform .18s; }
+
+/* ---------- helpers that replaced inline style="" in staff_login / staff_register ---------- */
+.sa-flush { margin-top: 0 !important; }
+.sa-tight { margin-bottom: 0 !important; }
+.sa-mt-24 { margin-top: 24px !important; }
+.sa-links.sa-links-left { text-align: left !important; margin-top: 14px !important; }
+.sa-field.sa-field-label { border: 0 !important; padding: 0 !important; margin-top: 22px !important; }
+
+/* "Check status" sits in .sa-pitch, not .sa-card. The global ".pf a { color: inherit }" was
+   beating .sa-btn there, so the text came out dark. This wins and keeps it white. */
+.sa-pitch a.sa-btn { color: #fff; }
+.sa-pitch a.sa-btn-light { color: var(--pf-blue, #0a72c8); }

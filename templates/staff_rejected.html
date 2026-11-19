@@ -1,26 +1,78 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
 
 {% block title %}Registration rejected — PharmaFind{% endblock %}
 
-{% block content %}
-    <h1>{{ pharmacy.name }}</h1>
-    <p><strong>Your registration was rejected.</strong> Reason from the administrator:</p>
-    <p class="review-reply">{{ pharmacy.rejection_reason }}</p>
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
+{% endblock %}
 
-    <div class="auth-card wide">
+{# Toasts instead of the plain flash line (same look as the staff workspace) #}
+{% block flash %}
+<div class="sw-toasts" id="sw-toasts" aria-live="polite">
+    {% for cat, m in get_flashed_messages(with_categories=true) %}
+    {% set kind = 'error' if cat in ['error','danger'] else ('success' if cat == 'success' else 'info') %}
+    {% set parts = m.split('\n', 1) %}
+    <div class="sw-toast is-{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
+        <div class="sw-toast-text"><strong>{{ parts[0] }}</strong>{% if parts|length > 1 %}<span>{{ parts[1] }}</span>{% endif %}</div>
+        <button type="button" class="sw-toast-x" aria-label="Dismiss">×</button>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="sa-wrap sa-narrow">
+    <div class="sa-head">
+        <h1>Registration rejected</h1>
+        <p>{{ pharmacy.name }}</p>
+    </div>
+
+    <div class="sa-panel">
+        <h2>Reason from the administrator</h2>
+        <p>{{ pharmacy.rejection_reason }}</p>
+    </div>
+
+    <div class="sa-panel">
         <h2>Fix and resubmit</h2>
         <form method="post" enctype="multipart/form-data">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                FDA License To Operate number
-                <input type="text" name="fda_license_number" maxlength="100" value="{{ pharmacy.fda_license_number or '' }}" required>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="sa-field">
+                <span>FDA License To Operate number</span>
+                <input type="text" name="fda_license_number" maxlength="100" value="{{ fda_value }}" required autofocus>
             </label>
-            <label>
-                New business permit photo (leave empty to keep the current one)
+            <label class="sa-field">
+                <span>New business permit photo</span>
                 <input type="file" name="permit_photo" accept="image/png,image/jpeg,image/webp">
+                <small>Leave empty to keep the current one. JPG, PNG or WEBP.</small>
             </label>
-            <button type="submit" class="btn">Resubmit for review</button>
+            <button type="submit" class="sa-submit">Resubmit for review</button>
         </form>
+        <p class="sa-links"><a href="{{ url_for('staff_logout') }}">Log out</a></p>
     </div>
-    <p class="muted"><a href="{{ url_for('staff_logout') }}">Log out</a></p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var box = document.getElementById('sw-toasts');
+    if (!box) return;
+    function dismiss(t) {
+        if (!t || t.dataset.gone) return;
+        t.dataset.gone = '1'; t.classList.add('is-leaving');
+        setTimeout(function () { t.remove(); }, 180);
+    }
+    box.querySelectorAll('.sw-toast').forEach(function (t) {
+        var ms = t.classList.contains('is-error') ? 10000 : 6000, timer;
+        function start() { timer = setTimeout(function () { dismiss(t); }, ms); }
+        t.addEventListener('mouseenter', function () { clearTimeout(timer); });
+        t.addEventListener('mouseleave', start);
+        start();
+    });
+    box.addEventListener('click', function (e) {
+        var x = e.target.closest('.sw-toast-x'); if (x) dismiss(x.closest('.sw-toast'));
+    });
+})();
+</script>
 {% endblock %}

@@ -1,0 +1,86 @@
+{% extends "public_base.html" %}
+
+{% block title %}Help — PharmaFind{% endblock %}
+
+{% block content %}
+<div class="pf-container">
+    <h1 class="pf-h1">Help</h1>
+    <p class="pf-lead">Quick answers about finding medicines, and about running a pharmacy on PharmaFind.</p>
+
+    <div class="pf-doc pf-faq">
+        <h2>For customers</h2>
+        <details>
+            <summary>How do I find a medicine?</summary>
+            <p>Type the medicine name into the search on the home page. You'll see the pharmacies that list it, with what they report about stock and price. Open a pharmacy to see its hours, location, contact number and full medicine list.</p>
+        </details>
+        <details>
+            <summary>Is the stock information always right?</summary>
+            <p>Not always. Stock and prices are reported by the pharmacies and can be out of date, so call to confirm before you go. If you're logged in, you can press <strong>Confirm stock</strong> on a pharmacy page to tell other customers what you found.</p>
+        </details>
+        <details>
+            <summary>What does it mean when a listing is flagged or disputed?</summary>
+            <p>When several customers report that a listing doesn't match what they found at the pharmacy, it's flagged and the pharmacy is asked to check it and update it, or confirm that it's correct.</p>
+        </details>
+        <details>
+            <summary>How do stock and price alerts work?</summary>
+            <p>Log in, confirm your email address, then press <strong>Notify me</strong> next to a medicine on a pharmacy page. We'll email you when its stock or price changes. Press the button again to stop, or use the unsubscribe link in any alert email.</p>
+        </details>
+        <details>
+            <summary>How do I save a pharmacy for later?</summary>
+            <p>Press <strong>Favorite</strong> on the pharmacy's page. Your saved pharmacies are listed under <strong>Favorites</strong> in the menu.</p>
+        </details>
+        <details>
+            <summary>How do I write or delete a review?</summary>
+            <p>Log in and use the review form on the pharmacy's page. You can delete your own review there too. Pharmacies may reply to reviews, and their reply shows under your review.</p>
+        </details>
+        <details>
+            <summary>How do I report a pharmacy or a review?</summary>
+            <p>Use <strong>Report this pharmacy</strong> or <strong>Report this review</strong> on the pharmacy's page, then choose a reason and add details if you like. You'll get a reference number (for example PF-2026-000007), and we email you when the report is received and again when it has been reviewed.</p>
+        </details>
+        <details>
+            <summary>I forgot my password.</summary>
+            <p>On the login page, choose <strong>Forgot password</strong> and enter your email. We'll send a reset link that works for 1 hour. If it has expired, ask for a new one.</p>
+        </details>
+        <details>
+            <summary>How do I change my details or delete my account?</summary>
+            <p>Open <strong>Account</strong> after logging in. You can update your name, phone number and email-alert preference, change your email or password, and delete your account from there.</p>
+        </details>
+
+        <h2>For pharmacies</h2>
+        <details>
+            <summary>How do I register my pharmacy?</summary>
+            <p>Go to <strong>For Pharmacies</strong> and choose <em>Register my pharmacy</em>. You'll need your business permit photo, your FDA License to Operate (LTO) number, an accurate map pin and the owner's details. Your pharmacy and inventory stay private until a PharmaFind administrator approves the registration.</p>
+        </details>
+        <details>
+            <summary>How do I check on my registration?</summary>
+            <p>On the <strong>For Pharmacies</strong> page, choose <em>Check registration status</em>. If a registration was rejected, you'll see the reason and can fix the details and resubmit.</p>
+        </details>
+        <details>
+            <summary>How do I join an existing pharmacy as staff?</summary>
+            <p>Choose <em>Request staff access</em> on the <strong>For Pharmacies</strong> page and give your PRC details. The pharmacy owner has to approve you, and a PharmaFind administrator verifies your PRC license. You can't log in until both are done, and we email you when you're cleared.</p>
+        </details>
+        <details>
+            <summary>How do I update what's in stock?</summary>
+            <p>Log in to the pharmacy workspace and open <strong>Medicine inventory</strong>. From there you can add a medicine, update its stock and price, or remove a listing.</p>
+        </details>
+        <details>
+            <summary>What are Disputed listings?</summary>
+            <p>These are medicines that customers said don't match what they found. Open one to look at the details, then either update the inventory or mark the listing as correct.</p>
+        </details>
+        <details>
+            <summary>Can I reply to customer reviews?</summary>
+            <p>Yes. Open <strong>Reviews</strong> in your workspace to reply, and to edit or remove your own replies. Only PharmaFind administrators can remove a customer's review. Your display name and reply time are shown publicly, so keep replies polite and don't include personal health details.</p>
+        </details>
+        <details>
+            <summary>What can only owners do?</summary>
+            <p>Owners approve or decline staff requests under <strong>Staff requests</strong> and can see the <strong>Activity log</strong> for their pharmacy.</p>
+        </details>
+
+        <div class="pf-help-contact">
+            <h2>Still need help, or found a problem?</h2>
+            <p>Email us at <a href="mailto:pharmafind.ph@gmail.com">pharmafind.ph@gmail.com</a>. To report a problem with the site, use <a href="{{ url_for('report_issue', page=request.path) }}">Report an Issue</a>. Fill in the short form and our team will reply to the email address you give us. It helps if you tell us what happened and which page you were on, and you can attach a screenshot.</p>
+            <p>For medical advice, ask your pharmacist or doctor. PharmaFind can't give it.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

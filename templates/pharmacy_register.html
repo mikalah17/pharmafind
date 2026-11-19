@@ -1,182 +1,336 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
 
 {% block title %}Register your pharmacy — PharmaFind{% endblock %}
 
-{% block content %}
+{% block head %}
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='register.css') }}">
+{% endblock %}
 
-    <div class="hero">
+{% block content %}
+{% macro field(label, name, value='', type='text', attrs='') %}
+    <label class="pr-field">
+        <span>{{ label }}</span>
+        <input type="{{ type }}" name="{{ name }}" value="{{ value }}" {{ attrs|safe }}>
+    </label>
+{% endmacro %}
+
+{% macro eye() %}
+    <button type="button" class="pr-eye" data-eye aria-label="Show or hide password">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+{% endmacro %}
+
+{% macro upload_icon() %}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 15v4h14v-4"/></svg>
+{% endmacro %}
+
+<div class="pr-wrap">
+    <header class="pr-head">
         <h1>Register your pharmacy</h1>
-        <p class="tagline">Add your pharmacy to PharmaFind and create the first staff account for it. You can manage its inventory right after.</p>
-    </div>
+        <p>Join PharmaFind to reach more customers and keep your pharmacy information accessible online.</p>
+    </header>
 
-    <div class="auth-card wide">
-        <form method="post" enctype="multipart/form-data" id="registerForm">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Pharmacy name
-                <input type="text" name="name" required autofocus>
-            </label>
-            <label>
-                Full address
-                <input type="text" name="address" id="address" placeholder="Street, barangay, city" required>
-            </label>
+    <aside class="pr-banner">
+        <h2>Before you begin</h2>
+        <ol>
+            <li>Prepare your pharmacy details, business permit photo, FDA LTO license, accurate map pin and owner contact details.</li>
+            <li>Approval before public listing. Pending pharmacies are not publicly discoverable. Inventory is not public and management access is unavailable until registration is approved.</li>
+        </ol>
+    </aside>
 
-            <div style="display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.5rem 0;">
-                <button type="button" id="findBtn" class="btn secondary">Find address on map</button>
-                <button type="button" id="locBtnReg" class="btn secondary">Use my current location</button>
-                <span id="locStatusReg" class="muted"></span>
+    <form class="pr-form" method="post" enctype="multipart/form-data" id="registerForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="latitude" id="latitude" value="{{ form.get('latitude', '') }}">
+        <input type="hidden" name="longitude" id="longitude" value="{{ form.get('longitude', '') }}">
+
+        {# ---------- Pharmacy information ---------- #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Pharmacy information</h2>
+            {{ field('Pharmacy name', 'name', form.get('name', ''), attrs='maxlength="150" required autofocus') }}
+            <label class="pr-field">
+                <span>Business address</span>
+                <input type="text" name="address" id="address" value="{{ form.get('address', '') }}" placeholder="Street, barangay, city" required>
+            </label>
+            <div class="pr-row">
+                {{ field('Contact number', 'contact_number', form.get('contact_number', ''), 'tel', 'maxlength="30" placeholder="(02) 8123 4567"') }}
+                {{ field('Business email', 'pharmacy_email', form.get('pharmacy_email', ''), 'email', 'maxlength="150" placeholder="hello@example.ph"') }}
             </div>
+            <label class="pr-field">
+                <span>Description</span>
+                <textarea name="description" maxlength="1000" placeholder="Tell customers about your pharmacy.">{{ form.get('description', '') }}</textarea>
+            </label>
+        </section>
 
-            <div id="pinMap" style="height:320px; border-radius:8px; margin-bottom:.4rem;"></div>
-            <p class="muted form-hint">Click the map or drag the pin to mark your pharmacy's exact entrance. Customers will use this pin to find you.</p>
+        {# ---------- Business documents ---------- #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Business Documents</h2>
+            <p class="pr-sublabel is-first">Business Permit Photo</p>
+            <label class="pr-drop">
+                <input type="file" name="permit_photo" id="permitFile" accept="image/jpeg,image/png,image/webp" required>
+                {{ upload_icon() }}
+                <strong>Choose file</strong>
+                <small>JPG, PNG or WEBP · Clear photo, up to 5 MB</small>
+            </label>
+            <p class="pr-chip" id="permitChip" hidden></p>
 
-            <input type="hidden" name="latitude" id="latitude">
-            <input type="hidden" name="longitude" id="longitude">
+            <p class="pr-sublabel">FDA License to Operate (LTO)</p>
+            <label class="pr-drop">
+                <input type="file" name="fda_photo" id="fdaFile" accept="image/jpeg,image/png,image/webp" required>
+                {{ upload_icon() }}
+                <strong>Choose file</strong>
+                <small>JPG, PNG or WEBP · Clear photo, up to 5 MB</small>
+            </label>
+            <p class="pr-chip" id="fdaChip" hidden></p>
 
-            <div class="form-row">
-                <label>
-                    Opening time
-                    <input type="time" name="opening_time">
-                </label>
-                <label>
-                    Closing time
-                    <input type="time" name="closing_time">
-                </label>
+            {{ field('FDA LTO number', 'fda_license_number', form.get('fda_license_number', ''), attrs='required placeholder="e.g. CDRR-NCR-DS-2026-01482"') }}
+        </section>
+
+        {# ---------- Map pin ---------- #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Pin your pharmacy location</h2>
+            <label class="pr-field">
+                <span>Search an address</span>
+                <input type="text" id="mapSearch" placeholder="Type an address and press Enter" autocomplete="off">
+            </label>
+            <div id="pinMap" class="pr-map" aria-label="Map for placing your pharmacy pin"></div>
+            <p class="pr-hint">Place the pin at the pharmacy entrance. Confirm that the address matches your documents.</p>
+            <div class="pr-maprow">
+                <button type="button" class="pr-btn" id="confirmBtn">Confirm Location</button>
+                <button type="button" class="pr-linkbtn" id="locBtnReg">Use my current location</button>
+                <span class="pr-mapstatus" id="locStatusReg" role="status"></span>
             </div>
+        </section>
 
-            <label>
-                Contact number
-                <input type="tel" name="contact_number" placeholder="0917-000-0000">
+        {# ---------- Owner ---------- #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Pharmacy owner information</h2>
+            {{ field('Full name', 'username', form.get('username', ''), attrs='maxlength="50" autocomplete="name" required') }}
+            {{ field('Email', 'email', form.get('email', ''), 'email', 'autocomplete="email" required') }}
+            {{ field('Phone number', 'owner_phone', form.get('owner_phone', ''), 'tel', 'maxlength="30" autocomplete="tel"') }}
+            <label class="pr-field has-eye">
+                <span>Create pharmacy password</span>
+                <input type="password" name="password" id="pw" minlength="8" autocomplete="new-password" required>
+                {{ eye() }}
+                <small>At least 8 characters. Use the eye icon to show or hide.</small>
             </label>
+            <label class="pr-field has-eye">
+                <span>Confirm pharmacy password</span>
+                <input type="password" name="password_confirm" id="pw2" minlength="8" autocomplete="new-password" required>
+                {{ eye() }}
+            </label>
+            <div class="pr-checks">
+                <label class="pr-check"><input type="checkbox" name="authorized" value="1" required><span>I am authorized to register and manage this pharmacy.</span></label>
+                <label class="pr-check"><input type="checkbox" name="privacy_consent" value="1" required><span>I have read and agree to the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
+            </div>
+        </section>
 
-            <label>
-                Business permit photo
-                <input type="file" name="permit_photo" accept="image/jpeg,image/png,image/webp" required>
-            </label>
-            <label>
-                FDA License to Operate (LTO) number
-                <input type="text" name="fda_license_number" required>
-            </label>
-            <p class="muted form-hint">Used to verify your pharmacy is a real, FDA-licensed business. Upload a clear JPG, PNG, or WEBP photo under 5 MB. The photo and license number are only seen by PharmaFind administrators and are not shown publicly.</p>
+        {# ---------- Review ---------- #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Review before submitting</h2>
+            <p class="pr-summary" id="sumLine">Your pharmacy details will appear here.</p>
+            <div class="pr-status">
+                <span>Business Permit: <b id="sumPermit" class="missing">Not attached</b></span>
+                <span>FDA LTO: <b id="sumFda" class="missing">Not attached</b></span>
+                <span>Map Location: <b id="sumMap" class="missing">Not confirmed</b></span>
+            </div>
+            <p class="pr-next">What happens next?</p>
+            <p class="pr-next-text">Your details and documents will be reviewed. Check status with your registration email. Approval is required before discovery, inventory publication or management access.</p>
+            <button type="submit" class="pr-btn">Submit pharmacy registration</button>
+        </section>
+    </form>
 
-            <hr class="form-divider">
-
-            <label>
-                Username
-                <input type="text" name="username" required>
-            </label>
-            <label>
-                Email
-                <input type="email" name="email" required>
-            </label>
-            <label>
-                Password
-                <input type="password" name="password" required>
-            </label>
-
-            <label style="display:flex; gap:.6rem; align-items:flex-start; margin:1rem 0;">
-                <input type="checkbox" name="privacy_consent" value="1" required style="width:auto; margin-top:.25rem;">
-                <span>I have read the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details, my pharmacy's details, and its business permit and FDA license as described there.</span>
-            </label>
-
-            <button type="submit" class="btn">Register pharmacy</button>
-        </form>
-        <p class="auth-switch">Already registered? <a href="{{ url_for('staff_login') }}">Staff log in</a> · Joining an existing pharmacy? <a href="{{ url_for('staff_register') }}">Staff sign up</a></p>
-    </div>
+    <p class="pr-switch">Already registered? <a href="{{ url_for('staff_login') }}">Staff log in</a> · Joining an existing pharmacy? <a href="{{ url_for('staff_register') }}">Request staff access</a></p>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (function () {
-    const latInput = document.getElementById('latitude');
-    const lngInput = document.getElementById('longitude');
-    const status = document.getElementById('locStatusReg');
+    const $ = function (id) { return document.getElementById(id); };
+    const latInput = $('latitude'), lngInput = $('longitude');
+    const status = $('locStatusReg');
+    const confirmBtn = $('confirmBtn');
+    const CARTO_API_KEY = {{ carto_api_key|tojson }};
+    let confirmed = false;
 
-    // Default view: Quezon City. Zooms in once a pin is placed.
+    // ---------- show / hide password ----------
+    document.querySelectorAll('[data-eye]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const input = btn.closest('label').querySelector('input');
+            input.type = input.type === 'password' ? 'text' : 'password';
+        });
+    });
+
+    // ---------- file chips ----------
+    function bindFile(inputId, chipId) {
+        const input = $(inputId), chip = $(chipId);
+        input.addEventListener('change', function () {
+            if (input.files && input.files[0]) {
+                chip.textContent = input.files[0].name + ' · Attached';
+                chip.hidden = false;
+            } else {
+                chip.hidden = true;
+            }
+            refresh();
+        });
+    }
+    bindFile('permitFile', 'permitChip');
+    bindFile('fdaFile', 'fdaChip');
+
+    // ---------- review card ----------
+    function mark(el, ok, yes, no) {
+        el.textContent = ok ? yes : no;
+        el.className = ok ? 'ok' : 'missing';
+    }
+    function refresh() {
+        const name = document.querySelector('[name="name"]').value.trim();
+        const address = $('address').value.trim();
+        const owner = document.querySelector('[name="username"]').value.trim();
+        const parts = address.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        const place = parts.length > 1 ? parts.slice(1).join(', ') : address;
+        const bits = [];
+        if (name) bits.push(name);
+        if (place) bits.push(place);
+        if (owner) bits.push('Owner: ' + owner);
+        $('sumLine').textContent = bits.length ? bits.join(' · ') : 'Your pharmacy details will appear here.';
+        mark($('sumPermit'), $('permitFile').files.length > 0, 'Attached', 'Not attached');
+        mark($('sumFda'), $('fdaFile').files.length > 0, 'Attached', 'Not attached');
+        mark($('sumMap'), confirmed, 'Confirmed', 'Not confirmed');
+    }
+    ['input', 'change'].forEach(function (ev) {
+        $('registerForm').addEventListener(ev, refresh);
+    });
+
+    // ---------- map. Default view: Quezon City ----------
     const map = L.map('pinMap').setView([14.6760, 121.0437], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=' + CARTO_API_KEY, {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
     }).addTo(map);
 
     let marker = null;
 
+    function unconfirm() {
+        confirmed = false;
+        confirmBtn.textContent = 'Confirm Location';
+        confirmBtn.classList.remove('is-done');
+        refresh();
+    }
+    function writeCoords(lat, lng) {
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+    }
     function setPin(lat, lng, zoom) {
         if (!marker) {
             marker = L.marker([lat, lng], { draggable: true }).addTo(map);
             marker.on('dragend', function () {
                 const p = marker.getLatLng();
                 writeCoords(p.lat, p.lng);
-                status.textContent = 'Pin moved.';
+                status.textContent = 'Pin moved. Press Confirm Location when it is right.';
+                unconfirm();
             });
         } else {
             marker.setLatLng([lat, lng]);
         }
         writeCoords(lat, lng);
         if (zoom) map.setView([lat, lng], zoom);
+        unconfirm();
     }
 
-    function writeCoords(lat, lng) {
-        latInput.value = lat.toFixed(6);
-        lngInput.value = lng.toFixed(6);
+    // after a failed submit the pin comes back, already confirmed
+    const startLat = parseFloat(latInput.value), startLng = parseFloat(lngInput.value);
+    if (!isNaN(startLat) && !isNaN(startLng)) {
+        setPin(startLat, startLng, 17);
+        confirmed = true;
+        confirmBtn.textContent = 'Location confirmed ✓';
+        confirmBtn.classList.add('is-done');
     }
+    refresh();
 
     map.on('click', function (e) {
         setPin(e.latlng.lat, e.latlng.lng);
-        status.textContent = 'Pin placed.';
+        status.textContent = 'Pin placed. Press Confirm Location when it is right.';
     });
 
-    // Address -> pin (OpenStreetMap Nominatim, one request per click)
-    document.getElementById('findBtn').addEventListener('click', function () {
-        const address = document.getElementById('address').value.trim();
-        if (!address) {
-            status.textContent = 'Type the address first.';
+    confirmBtn.addEventListener('click', function () {
+        if (!latInput.value || !lngInput.value) {
+            status.textContent = 'Place a pin on the map first.';
+            return;
+        }
+        confirmed = true;
+        confirmBtn.textContent = 'Location confirmed ✓';
+        confirmBtn.classList.add('is-done');
+        status.textContent = '';
+        refresh();
+    });
+
+    // address search: Enter key only (one request per search, as OpenStreetMap asks)
+    $('mapSearch').addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const query = this.value.trim() || $('address').value.trim();
+        if (!query) {
+            status.textContent = 'Type an address first.';
             return;
         }
         status.textContent = 'Searching…';
-        const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q='
-                    + encodeURIComponent(address);
-        fetch(url, { headers: { 'Accept': 'application/json' } })
-            .then(r => r.json())
-            .then(results => {
+        fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q=' + encodeURIComponent(query),
+              { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (results) {
                 if (!results.length) {
                     status.textContent = 'Address not found. Try a simpler address, or click the map to place the pin yourself.';
                     return;
                 }
                 setPin(parseFloat(results[0].lat), parseFloat(results[0].lon), 18);
-                status.textContent = 'Found. Drag the pin if it is not exactly right.';
+                status.textContent = 'Found. Drag the pin if it is not exact, then press Confirm Location.';
             })
-            .catch(() => {
+            .catch(function () {
                 status.textContent = 'Search failed. Click the map to place the pin yourself.';
             });
     });
 
-    // Current location -> pin
-    document.getElementById('locBtnReg').addEventListener('click', function () {
+    $('locBtnReg').addEventListener('click', function () {
         if (!navigator.geolocation) {
             status.textContent = 'This browser cannot share your location.';
             return;
         }
         status.textContent = 'Getting location…';
         navigator.geolocation.getCurrentPosition(
-            function (position) {
-                setPin(position.coords.latitude, position.coords.longitude, 18);
-                status.textContent = 'Location set. Drag the pin to adjust.';
+            function (pos) {
+                setPin(pos.coords.latitude, pos.coords.longitude, 18);
+                status.textContent = 'Location set. Drag the pin to adjust, then press Confirm Location.';
             },
-            function (error) {
-                status.textContent = 'Could not get location: ' + error.message;
-            }
+            function (err) { status.textContent = 'Could not get location: ' + err.message; }
         );
     });
 
-    // Require a pin before submitting
-    document.getElementById('registerForm').addEventListener('submit', function (e) {
+    // ---------- checks before submitting ----------
+    const pw = $('pw'), pw2 = $('pw2');
+    pw2.addEventListener('input', function () { pw2.setCustomValidity(''); });
+    pw.addEventListener('input', function () { pw2.setCustomValidity(''); });
+
+    $('registerForm').addEventListener('submit', function (e) {
+        if (pw.value !== pw2.value) {
+            e.preventDefault();
+            pw2.setCustomValidity("The two passwords don't match.");
+            pw2.reportValidity();
+            return;
+        }
         if (!latInput.value || !lngInput.value) {
             e.preventDefault();
-            status.textContent = 'Please place a pin on the map for your pharmacy.';
-            document.getElementById('pinMap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            status.textContent = 'Place a pin on the map for your pharmacy.';
+            $('pinMap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+        }
+        if (!confirmed) {
+            e.preventDefault();
+            status.textContent = 'Press Confirm Location to confirm the pin before submitting.';
+            $('pinMap').scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
     });
 })();

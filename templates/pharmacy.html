@@ -1,252 +1,480 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'find' %}
 
 {% block title %}{{ pharmacy.name }} — PharmaFind{% endblock %}
 
-{% block content %}
-    {% if pharmacy.cover %}
-        <img class="pharmacy-cover" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.cover) }}" alt="">
-    {% endif %}
+{% block head %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
 
-    <div class="pharmacy-head">
-        <div class="pharmacy-title">
-            {% if pharmacy.logo %}
-                <img class="pharmacy-logo" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.logo) }}" alt="">
+{% block content %}
+{% set is_open = is_open_now(pharmacy.opening_time, pharmacy.closing_time) %}
+{% set has_tags = pharmacy.has_delivery or pharmacy.senior_discount or pharmacy.pwd_discount or pharmacy.payment_methods %}
+
+<div class="pf-container">
+
+    {# ---------- hero ---------- #}
+    <header class="pf-hero">
+        <div class="pf-hero-media">
+            {% if pharmacy.cover %}
+                <img src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.cover) }}" alt="">
             {% endif %}
-            <div>
-                <h1>{{ pharmacy.name }}</h1>
-                {% if pharmacy.is_verified %}
-                    <span class="verified-badge">✓ Verified pharmacy</span>
-                {% else %}
-                    <span class="pending-badge">Verification pending</span>
-                {% endif %}
-                <p class="pharmacy-address">{{ pharmacy.address }}</p>
-                <p class="pharmacy-meta">
-                    {% if pharmacy.is_24h %}Open 24 hours{% elif pharmacy.opening_time is not none and pharmacy.closing_time is not none %}{{ pharmacy.opening_time|clock }} – {{ pharmacy.closing_time|clock }}{% endif %}
-                    {% if pharmacy.contact_number %} · {{ pharmacy.contact_number }}{% endif %}
-                </p>
-                {% if avg_rating %}
-                    <p class="rating-line">{{ avg_rating }} ★ · {{ reviews|length }} review{{ 's' if reviews|length != 1 else '' }}</p>
-                {% else %}
-                    <p class="rating-line muted">No reviews yet</p>
-                {% endif %}
-            </div>
         </div>
 
-        {% if session.customer_id %}
-        <form action="{{ url_for('toggle_favorite', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="fav-btn large {% if is_favorited %}is-fav{% endif %}">
-                {{ '★ Favorited' if is_favorited else '☆ Favorite' }}
-            </button>
-        </form>
-        {% elif is_guest %}
-        <a class="fav-btn large locked" href="{{ url_for('login', next=request.path) }}">☆ Favorite</a>
-        {% endif %}
-    </div>
-
-    {% if pharmacy.description %}
-        <p class="pharmacy-desc">{{ pharmacy.description }}</p>
-    {% endif %}
-
-    {% set has_tags = pharmacy.has_delivery or pharmacy.senior_discount or pharmacy.pwd_discount or pharmacy.payment_methods %}
-    {% if has_tags %}
-    <ul class="tag-list">
-        {% if pharmacy.has_delivery %}<li>Delivery</li>{% endif %}
-        {% if pharmacy.senior_discount %}<li>Senior discount</li>{% endif %}
-        {% if pharmacy.pwd_discount %}<li>PWD discount</li>{% endif %}
-        {% for key in (pharmacy.payment_methods or '').split(',') if key %}
-            <li>{{ payment_labels.get(key, key) }}</li>
-        {% endfor %}
-    </ul>
-    {% endif %}
-
-    {% if photos %}
-    <div class="gallery">
-        {% for ph in photos %}
-            <a href="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" target="_blank" rel="noopener">
-                <img src="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" alt="Photo of {{ pharmacy.name }}" loading="lazy">
-            </a>
-        {% endfor %}
-    </div>
-    {% endif %}
-
-    <section class="pharmacy-meds">
-        <h2>Medicines</h2>
-        {% if often_wrong %}
-            <p class="stale-note">Heads up: recent customers often found stock here different from what's listed.</p>
-        {% endif %}
-        {% if inventory_minutes is not none %}
-            <p class="muted form-hint">Stock last updated {{ inventory_minutes|ago }}</p>
-        {% endif %}
-        {% if listings %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Medicine</th>
-                    <th>Price</th>
-                    <th>Status</th>
-                    <th>Was it in stock?</th>
-                    <th>Updated</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for l in listings %}
-                <tr>
-                    <td>
-                        {{ l.name }}{% if l.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
-                        {% if l.generic_name %}
-                <div class="table-sub muted">{{ l.generic_name }}</div>{% endif %}
-                    </td>
-                    <td>₱{{ '%.2f'|format(l.price) }}</td>
-                                        <td>
-                        <span class="status {{ 'in-stock' if l.stock_qty > 0 else 'out-of-stock' }}">
-                            {{ 'In Stock' if l.stock_qty > 0 else 'Out of Stock' }}
-                        </span>
-                        {% set n = confirmed_counts.get(l.medicine_id, 0) %}
-                        {% if n %}<div class="table-sub muted">{{ n }} confirmed this week</div>{% endif %}
-                    </td>
-                    <td>
-                        {% if is_guest %}
-                            <a href="{{ url_for('login', next=request.path) }}" class="table-sub">Log in to answer</a>
-                        {% elif not session.customer_id %}
-                            <span class="muted table-sub">—</span>
-                        {% elif l.medicine_id in answered_today %}
-                            <span class="muted table-sub">Thanks!</span>
+        <div class="pf-hero-inner">
+            <div class="pf-hero-id">
+                <div class="pf-logo">
+                    {% if pharmacy.logo %}
+                        <img src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.logo) }}" alt="">
+                    {% else %}
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 7.5v9M7.5 12h9"/></svg>
+                    {% endif %}
+                </div>
+                <div>
+                    <h1>{{ pharmacy.name }}</h1>
+                    <div class="pf-hero-badges">
+                        {% if pharmacy.is_verified %}
+                            <span class="pf-chip">Verified pharmacy</span>
                         {% else %}
-                            <form action="{{ url_for('confirm_stock', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post" class="inline-update-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" name="answer" value="yes" class="btn small secondary">Yes</button>
-                                <button type="submit" name="answer" value="no" class="btn small secondary">No</button>
-                            </form>
+                            <span class="pf-chip is-muted">Verification pending</span>
                         {% endif %}
-                    </td>
-                    <td class="muted">{{ l.minutes_ago|ago }}</td>
-                    <td>
-                        {% if session.customer_id %}
-                            {% set following = (pharmacy.pharmacy_id, l.medicine_id) in subscribed %}
-                            <form action="{{ url_for('toggle_follow', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="follow-btn {{ 'is-following' if following else '' }}">
-                                    {{ 'Notifying' if following else 'Notify me' }}
-                                </button>
-                            </form>
-                        {% elif is_guest %}
-                            <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
+                        {% if pharmacy.is_24h %}
+                            <span class="pf-chip is-open">Open 24 hours</span>
+                        {% elif is_open is not none %}
+                            <span class="pf-chip {{ 'is-open' if is_open else 'is-closed' }}">
+                                {% if is_open %}Open · Closes {{ pharmacy.closing_time|clock }}{% else %}Closed · Opens {{ pharmacy.opening_time|clock }}{% endif %}
+                            </span>
                         {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-            <p class="muted">This pharmacy hasn't listed any medicines yet.</p>
-        {% endif %}
-    </section>
-
-    {% if session.customer_id %}
-    <details class="report-details">
-        <summary>Report this pharmacy</summary>
-        <form action="{{ url_for('report_pharmacy', pharmacy_id=pharmacy.pharmacy_id) }}" method="post" class="report-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Reason
-                <select name="reason" required>
-                    <option value="" disabled selected>Choose a reason</option>
-                    <option value="Not a real pharmacy">Not a real pharmacy / fraudulent</option>
-                    <option value="Incorrect information">Incorrect information</option>
-                    <option value="Inappropriate content">Inappropriate content</option>
-                    <option value="Other">Other</option>
-                </select>
-            </label>
-            <textarea name="comment" placeholder="Optional details"></textarea>
-            <button type="submit" class="btn small secondary">Submit report</button>
-        </form>
-    </details>
-    {% endif %}
-
-    <section class="review-form-section">
-        {% if session.customer_id %}
-            <h2>{{ 'Update your review' if my_review else 'Leave a review' }}</h2>
-            <form action="{{ url_for('submit_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post" class="review-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="star-select">
-                    {% for n in range(1, 6) %}
-                        <input type="radio" id="star{{ n }}" name="rating" value="{{ n }}" {% if my_review and my_review.rating == n %}checked{% endif %} required>
-                        <label for="star{{ n }}">{{ n }}★</label>
-                    {% endfor %}
+                        <span class="pf-hero-rating">
+                            {% if avg_rating %}<span class="star">★</span> {{ avg_rating }} · {{ reviews|length }} review{{ 's' if reviews|length != 1 else '' }}{% else %}No reviews yet{% endif %}
+                        </span>
+                    </div>
                 </div>
-                <textarea name="comment" placeholder="How was your experience?">{{ my_review.comment if my_review else '' }}</textarea>
-                <button type="submit" class="btn">{{ 'Update review' if my_review else 'Submit review' }}</button>
-            </form>
-            {% if my_review %}
-            <form action="{{ url_for('delete_my_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post"
-                  data-confirm="Delete your review of this pharmacy? This cannot be undone.">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn small secondary">Delete my review</button>
-            </form>
-            {% endif %}
-        {% elif is_guest %}
-            <p class="muted"><a href="{{ url_for('login', next=request.path) }}">Log in</a> to leave a review.</p>
-        {% endif %}
-    </section>
+            </div>
 
-    <section class="reviews-list">
-        <h2>Reviews</h2>
-        {% if reviews %}
-            {% for rv in reviews %}
-            <article class="review">
-                <div class="review-top">
-                    <span class="review-stars">{{ rv.rating }} ★</span>
-                    <span class="review-author">{{ rv.full_name or 'PharmaFind customer' }}</span>
-                    <time>{{ rv.created_at.strftime('%b %d, %Y') if rv.created_at else '' }}</time>
-                </div>
-                {% if rv.comment %}<p class="review-comment">{{ rv.comment }}</p>{% endif %}
-
-                {% if rv.reply_text %}
-                <div class="review-reply">
-                    <strong>Reply from {{ pharmacy.name }}</strong>
-                    {% if rv.replied_at %}<time>{{ rv.replied_at.strftime('%b %d, %Y') }}</time>{% endif %}
-                    <p>{{ rv.reply_text }}</p>
-                </div>
+            <div class="pf-hero-actions">
+                {% if session.customer_id %}
+                    <form action="{{ url_for('toggle_favorite', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="pf-hbtn is-white {{ 'is-fav' if is_favorited }}">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20.5s-7-4.3-9-8.7C1.6 8.6 3.3 5.5 6.4 5.5c2 0 3.4 1.1 4.3 2.4h2.6c.9-1.3 2.3-2.4 4.3-2.4 3.1 0 4.8 3.1 3.4 6.3-2 4.4-9 8.7-9 8.7z"/></svg>
+                            {{ 'Favorited' if is_favorited else 'Favorite' }}
+                        </button>
+                    </form>
+                {% elif is_guest %}
+                    <a class="pf-hbtn is-white" href="{{ url_for('login', next=request.path) }}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20.5s-7-4.3-9-8.7C1.6 8.6 3.3 5.5 6.4 5.5c2 0 3.4 1.1 4.3 2.4h2.6c.9-1.3 2.3-2.4 4.3-2.4 3.1 0 4.8 3.1 3.4 6.3-2 4.4-9 8.7-9 8.7z"/></svg>
+                        Favorite
+                    </a>
                 {% endif %}
 
-                {% if can_reply %}
-                <details class="report-details">
-                    <summary>{{ 'Edit reply' if rv.reply_text else 'Reply as pharmacy' }}</summary>
-                    <form action="{{ url_for('staff_review_reply', review_id=rv.review_id) }}" method="post" class="report-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <textarea name="reply" maxlength="1000" placeholder="Write a public reply">{{ rv.reply_text or '' }}</textarea>
-                        {% if rv.reply_text %}<span class="muted">Leave it empty and post to remove your reply.</span>{% endif %}
-                        <button type="submit" class="btn small">Post reply</button>
-                    </form>
-                </details>
+                {% if pharmacy.contact_number %}
+                    <button type="button" class="pf-hbtn is-blue" id="showPhone" data-phone="{{ pharmacy.contact_number }}" data-tel="tel:{{ pharmacy.contact_number|replace(' ', '')|replace('-', '')|replace('(', '')|replace(')', '') }}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
+                        <span id="showPhoneLabel">Call pharmacy</span>
+                    </button>
                 {% endif %}
 
                 {% if session.customer_id %}
-                <details class="report-details">
-                    <summary>Report this review</summary>
-                    <form action="{{ url_for('report_review', pharmacy_id=pharmacy.pharmacy_id, review_id=rv.review_id) }}" method="post" class="report-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <label>
-                            Reason
-                            <select name="reason" required>
+                    <details class="pf-report">
+                        <summary class="pf-hbtn is-teal">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
+                            Report
+                        </summary>
+                        <form class="pf-report-pop" action="{{ url_for('report_pharmacy', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <h3>Report this pharmacy</h3>
+                            <select class="pf-select" name="reason" required aria-label="Reason">
                                 <option value="" disabled selected>Choose a reason</option>
-                                <option value="Spam">Spam</option>
-                                <option value="Offensive content">Offensive or inappropriate</option>
-                                <option value="Fake review">Fake review</option>
+                                <option value="Not a real pharmacy">Not a real pharmacy / fraudulent</option>
+                                <option value="Incorrect information">Incorrect information</option>
+                                <option value="Inappropriate content">Inappropriate content</option>
                                 <option value="Other">Other</option>
                             </select>
-                        </label>
-                        <textarea name="comment" placeholder="Optional details"></textarea>
-                        <button type="submit" class="btn small secondary">Submit report</button>
+                            <textarea class="pf-textarea" name="comment" placeholder="Optional details"></textarea>
+                            <button type="submit" class="pf-btn-blue pf-btn-sm">Submit report</button>
+                        </form>
+                    </details>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <div class="pf-ph-grid">
+
+        {# ---------- left column ---------- #}
+        <div>
+            {% if pharmacy.description or has_tags %}
+                <h2 class="pf-sec-title">About this pharmacy</h2>
+                {% if pharmacy.description %}<p class="pf-desc">{{ pharmacy.description }}</p>{% endif %}
+                {% if has_tags %}
+                    <ul class="pf-tags">
+                        {% for key in (pharmacy.payment_methods or '').split(',') if key %}
+                            <li>{{ payment_labels.get(key, key) }}</li>
+                        {% endfor %}
+                        {% if pharmacy.has_delivery %}<li>Local delivery available</li>{% endif %}
+                        {% if pharmacy.senior_discount %}<li>Senior discount</li>{% endif %}
+                        {% if pharmacy.pwd_discount %}<li>PWD discount</li>{% endif %}
+                    </ul>
+                    <p class="pf-small">Contact the pharmacy for delivery coverage and discount requirements.</p>
+                {% endif %}
+                <hr class="pf-rule">
+            {% endif %}
+
+            <h2 class="pf-sec-title">Medicine inventory</h2>
+
+            {% if often_wrong %}
+                <p class="pf-warnbox">Heads up: recent customers often found stock here different from what's listed.</p>
+            {% endif %}
+            {% if inventory_minutes is not none %}
+                <p class="pf-small" style="margin-bottom:14px">Stock last updated {{ inventory_minutes|ago }}</p>
+            {% endif %}
+
+            {% if listings %}
+                <div class="pf-invsearch">
+                    <label for="invQ">Search {{ pharmacy.name }} inventory</label>
+                    <input class="pf-search" id="invQ" type="search" placeholder="Medicine or generic name" autocomplete="off">
+                </div>
+                <div class="pf-chips">
+                    <select class="pf-select" id="invFilter" aria-label="Filter medicines">
+                        <option value="all">All medicines</option>
+                        <option value="in">In stock only</option>
+                        <option value="out">Out of stock</option>
+                    </select>
+                    <select class="pf-select" id="invSort" aria-label="Sort medicines">
+                        <option value="name">Name A–Z</option>
+                        <option value="price-asc">Lowest price</option>
+                        <option value="price-desc">Highest price</option>
+                    </select>
+                </div>
+
+                <div id="invList">
+                    {% for l in listings %}
+                    {% set in_stock = l.stock_qty > 0 %}
+                    <article class="pf-med"
+                             data-name="{{ (l.name ~ ' ' ~ (l.generic_name or ''))|lower }}"
+                             data-title="{{ l.name|lower }}"
+                             data-stock="{{ 1 if in_stock else 0 }}"
+                             data-price="{{ l.price }}">
+                        <div class="pf-med-top">
+                            <div>
+                                <h3 class="pf-med-name">{{ l.name }}{% if l.is_prescription %}<span class="pf-rx">Rx</span>{% endif %}</h3>
+                                {% if l.generic_name %}<p class="pf-med-generic">{{ l.generic_name }}</p>{% endif %}
+                            </div>
+                            <div class="pf-med-price">₱{{ '%.2f'|format(l.price) }}</div>
+                        </div>
+
+                        <div class="pf-med-mid">
+                            <span class="pf-stock {{ '' if in_stock else 'is-out' }}">
+                                {% if in_stock %}{{ l.stock_qty }} unit{{ '' if l.stock_qty == 1 else 's' }} · In stock{% else %}Out of stock{% endif %}
+                            </span>
+                            <span class="pf-med-when">Updated {{ l.minutes_ago|ago }}</span>
+                        </div>
+
+                        {% set n = confirmed_counts.get(l.medicine_id, 0) %}
+                        {% if n %}<p class="pf-med-confirmed">{{ n }} customer{{ '' if n == 1 else 's' }} confirmed this week</p>{% endif %}
+
+                        <div class="pf-med-actions">
+                            {% if session.customer_id %}
+                                {% set following = (pharmacy.pharmacy_id, l.medicine_id) in subscribed %}
+                                <form action="{{ url_for('toggle_follow', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="pf-mbtn {{ 'is-on' if following }}">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/></svg>
+                                        {{ 'Notifying ✓' if following else 'Notify me' }}
+                                    </button>
+                                </form>
+
+                                {% if l.medicine_id in answered_today %}
+                                    <span class="pf-thanks">Thanks for confirming!</span>
+                                {% else %}
+                                    <details class="pf-confirm">
+                                        <summary class="pf-mbtn is-link">Confirm stock</summary>
+                                        <div class="pf-confirm-pop">
+                                            <p>Was {{ l.name }} in stock when you checked?</p>
+                                            <form action="{{ url_for('confirm_stock', pharmacy_id=pharmacy.pharmacy_id, medicine_id=l.medicine_id) }}" method="post">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit" name="answer" value="yes" class="pf-btn-blue pf-btn-sm">Yes</button>
+                                                <button type="submit" name="answer" value="no" class="pf-btn-soft pf-btn-sm">No</button>
+                                            </form>
+                                        </div>
+                                    </details>
+                                {% endif %}
+                            {% elif is_guest %}
+                                <a class="pf-mbtn" href="{{ url_for('login', next=request.path) }}">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/></svg>
+                                    Notify me
+                                </a>
+                                <a class="pf-mbtn is-link" href="{{ url_for('login', next=request.path) }}">Log in to confirm stock</a>
+                            {% endif %}
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+                <p class="pf-nomatch" id="invNone" hidden>No medicines match your search.</p>
+                <p class="pf-note">Rx requires a prescription. Stock confirmation: once per medicine, per pharmacy, per day.</p>
+            {% else %}
+                <p class="pf-small">This pharmacy hasn't listed any medicines yet.</p>
+            {% endif %}
+        </div>
+
+        {# ---------- right column ---------- #}
+        <aside>
+            <h2 class="pf-aside-title">Plan your visit</h2>
+            <p class="pf-aside-addr">{{ pharmacy.address }}</p>
+
+            {% if pharmacy.latitude is not none and pharmacy.longitude is not none %}
+                <div class="pf-minimap" id="miniMap" aria-label="Map showing {{ pharmacy.name }}"></div>
+                <a class="pf-directions" target="_blank" rel="noopener"
+                   href="https://www.google.com/maps/dir/?api=1&destination={{ pharmacy.latitude }},{{ pharmacy.longitude }}">Get directions</a>
+            {% endif %}
+
+            <ul class="pf-facts">
+                {% if pharmacy.contact_number %}
+                    <li>Phone: {{ pharmacy.contact_number }}</li>
+                {% endif %}
+                {% if pharmacy.is_24h %}
+                    <li>Open 24 hours</li>
+                {% elif pharmacy.opening_time is not none and pharmacy.closing_time is not none %}
+                    <li>Hours: {{ pharmacy.opening_time|clock }} – {{ pharmacy.closing_time|clock }}</li>
+                {% endif %}
+            </ul>
+            <p class="pf-small">Call to confirm holiday hours.</p>
+
+            {% if photos %}
+                <h2 class="pf-aside-title" style="margin-top:36px">Pharmacy gallery</h2>
+                <div class="pf-gallery">
+                    {% for ph in photos %}
+                        <a href="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" target="_blank" rel="noopener">
+                            <img src="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" alt="Photo of {{ pharmacy.name }}" loading="lazy">
+                        </a>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </aside>
+    </div>
+
+    <hr class="pf-rule">
+
+    {# ---------- reviews ---------- #}
+    <section>
+        <h2 class="pf-sec-title">Ratings &amp; reviews</h2>
+        <div class="pf-rv-head">
+            <div>
+                {% if avg_rating %}
+                    <p class="pf-rate-big">{{ avg_rating }} out of 5</p>
+                    <p class="pf-rate-sub">{{ reviews|length }} review{{ 's' if reviews|length != 1 else '' }} · One review per customer per pharmacy</p>
+                {% else %}
+                    <p class="pf-rate-big">No reviews yet</p>
+                    <p class="pf-rate-sub">One review per customer per pharmacy</p>
+                {% endif %}
+            </div>
+            {% if session.customer_id %}
+                <a class="pf-btn-blue" href="#review-form">{{ 'Update your review' if my_review else 'Write a review' }}</a>
+            {% elif is_guest %}
+                <a class="pf-btn-blue" href="{{ url_for('login', next=request.path) }}">Log in to write a review</a>
+            {% endif %}
+        </div>
+
+        {% for rv in reviews %}
+        {% set parts = (rv.full_name or '').split() %}
+        <article class="pf-rv" {% if loop.index > 3 %}hidden data-extra{% endif %}>
+            <div class="pf-rv-top">
+                <span>
+                    <strong>{% if not parts %}PharmaFind customer{% elif parts|length == 1 %}{{ parts[0] }}{% else %}{{ parts[0] }} {{ parts[-1][0] }}.{% endif %}</strong>
+                    <span class="pf-rv-stars" aria-label="{{ rv.rating }} out of 5 stars">{{ '★' * rv.rating }}{{ '☆' * (5 - rv.rating) }}</span>
+                </span>
+                <span class="pf-rv-date">{{ rv.created_at.strftime('%d %b %Y') if rv.created_at else '' }}</span>
+            </div>
+            {% if rv.comment %}<p class="pf-rv-text">{{ rv.comment }}</p>{% endif %}
+
+            {% if rv.reply_text %}
+            <div class="pf-reply">
+                <strong>Pharmacy reply{% if rv.replied_at %} · {{ rv.replied_at.strftime('%d %b %Y') }}{% endif %}</strong>
+                <p>{{ rv.reply_text }}</p>
+            </div>
+            {% endif %}
+
+            {% if can_reply or session.customer_id %}
+            <div class="pf-rv-tools">
+                {% if can_reply %}
+                <details>
+                    <summary>{{ 'Edit reply' if rv.reply_text else 'Reply as pharmacy' }}</summary>
+                    <form action="{{ url_for('staff_review_reply', review_id=rv.review_id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <textarea class="pf-textarea" name="reply" maxlength="1000" placeholder="Write a public reply">{{ rv.reply_text or '' }}</textarea>
+                        {% if rv.reply_text %}<span class="pf-small">Leave it empty and post to remove your reply.</span>{% endif %}
+                        <button type="submit" class="pf-btn-blue pf-btn-sm">Post reply</button>
                     </form>
                 </details>
                 {% endif %}
-            </article>
-            {% endfor %}
-        {% else %}
-            <p class="muted">No reviews yet — be the first.</p>
+                {% if session.customer_id %}
+                <details>
+                    <summary>Report this review</summary>
+                    <form action="{{ url_for('report_review', pharmacy_id=pharmacy.pharmacy_id, review_id=rv.review_id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <select class="pf-select" name="reason" required aria-label="Reason">
+                            <option value="" disabled selected>Choose a reason</option>
+                            <option value="Spam">Spam</option>
+                            <option value="Offensive content">Offensive or inappropriate</option>
+                            <option value="Fake review">Fake review</option>
+                            <option value="Other">Other</option>
+                        </select>
+                        <textarea class="pf-textarea" name="comment" placeholder="Optional details"></textarea>
+                        <button type="submit" class="pf-btn-soft pf-btn-sm">Submit report</button>
+                    </form>
+                </details>
+                {% endif %}
+            </div>
+            {% endif %}
+        </article>
+        {% endfor %}
+
+        {% if reviews|length > 3 %}
+            <button type="button" class="pf-btn-soft pf-rv-more" id="moreReviews">See all reviews ({{ reviews|length }})</button>
+        {% endif %}
+
+        {% if session.customer_id %}
+        <div class="pf-review-form" id="review-form">
+            <h2 class="pf-sec-title">{{ 'Update your review' if my_review else 'Leave a review' }}</h2>
+            <form action="{{ url_for('submit_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="pf-starpick" role="radiogroup" aria-label="Your rating">
+                    {% for n in [5, 4, 3, 2, 1] %}
+                        <input type="radio" id="star{{ n }}" name="rating" value="{{ n }}" {% if my_review and my_review.rating == n %}checked{% endif %} required>
+                        <label for="star{{ n }}" title="{{ n }} star{{ '' if n == 1 else 's' }}"><span class="sr-only">{{ n }} star{{ '' if n == 1 else 's' }}</span>★</label>
+                    {% endfor %}
+                </div>
+                <textarea class="pf-textarea" name="comment" placeholder="How was your experience?">{{ my_review.comment if my_review else '' }}</textarea>
+                <div class="pf-btn-row">
+                    <button type="submit" class="pf-btn-blue">{{ 'Update review' if my_review else 'Submit review' }}</button>
+                </div>
+            </form>
+            {% if my_review %}
+            <form class="pf-del" action="{{ url_for('delete_my_review', pharmacy_id=pharmacy.pharmacy_id) }}" method="post"
+                  data-confirm="Delete your review of this pharmacy? This cannot be undone."
+                  data-confirm-yes="Delete review" data-confirm-tone="danger">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="pf-btn-soft pf-btn-sm">Delete my review</button>
+            </form>
+            {% endif %}
+        </div>
         {% endif %}
     </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+    <script>
+        // "Call pharmacy": the first click shows the number instead of dialing.
+        // Phones: click again to call. Computers: click again to copy the number.
+        (function () {
+            var btn = document.getElementById("showPhone");
+            if (!btn) return;
+            var label = document.getElementById("showPhoneLabel");
+            var number = btn.getAttribute("data-phone");
+            var tel = btn.getAttribute("data-tel");
+            var onPhone = window.matchMedia("(pointer: coarse)").matches;
+            var shown = false;
+            btn.addEventListener("click", function () {
+                if (!shown) {
+                    shown = true;
+                    label.textContent = number;
+                    btn.title = onPhone ? "Tap again to call" : "Click to copy the number";
+                    return;
+                }
+                if (onPhone) { window.location.href = tel; return; }
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(number).then(function () {
+                        label.textContent = "Copied!";
+                        setTimeout(function () { label.textContent = number; }, 1500);
+                    });
+                }
+            });
+        })();
+    </script>
+    {# the pin label is worked out here, inside this block, so it can't go missing #}
+    {% set live_prices = listings|selectattr('stock_qty', 'gt', 0)|map(attribute='price')|list %}
+    {% if live_prices %}
+        {% set low = '₱%.2f'|format(live_prices|min) %}
+        {% set high = '₱%.2f'|format(live_prices|max) %}
+        {% set pin_label = low if low == high else low ~ ' – ' ~ high %}
+    {% else %}
+        {% set pin_label = pharmacy.name %}
+    {% endif %}
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+    (function () {
+        // ---- inventory search / filter / sort (in the browser, nothing is sent to the server) ----
+        var list = document.getElementById('invList');
+        if (list) {
+            var q = document.getElementById('invQ');
+            var filter = document.getElementById('invFilter');
+            var sort = document.getElementById('invSort');
+            var none = document.getElementById('invNone');
+            var items = Array.prototype.slice.call(list.querySelectorAll('.pf-med'));
+
+            function apply() {
+                var term = q.value.trim().toLowerCase();
+                var mode = filter.value;
+                var shown = 0;
+                items.forEach(function (el) {
+                    var okText = !term || el.dataset.name.indexOf(term) > -1;
+                    var okStock = mode === 'all' ||
+                        (mode === 'in' && el.dataset.stock === '1') ||
+                        (mode === 'out' && el.dataset.stock === '0');
+                    el.hidden = !(okText && okStock);
+                    if (!el.hidden) shown++;
+                });
+                none.hidden = shown > 0;
+            }
+            function reorder() {
+                var key = sort.value;
+                items.sort(function (a, b) {
+                    if (key === 'price-asc') return parseFloat(a.dataset.price) - parseFloat(b.dataset.price);
+                    if (key === 'price-desc') return parseFloat(b.dataset.price) - parseFloat(a.dataset.price);
+                    return a.dataset.title.localeCompare(b.dataset.title);
+                });
+                items.forEach(function (el) { list.appendChild(el); });
+            }
+            q.addEventListener('input', apply);
+            filter.addEventListener('change', apply);
+            sort.addEventListener('change', reorder);
+            reorder();
+        }
+
+        // ---- "See all reviews" ----
+        var more = document.getElementById('moreReviews');
+        if (more) {
+            more.addEventListener('click', function () {
+                document.querySelectorAll('.pf-rv[data-extra]').forEach(function (el) { el.hidden = false; });
+                more.hidden = true;
+            });
+        }
+
+        // ---- mini map ----
+        var mapEl = document.getElementById('miniMap');
+        if (mapEl && window.L) {
+            var data = {{ {
+                'lat': pharmacy.latitude|float if pharmacy.latitude is not none else none,
+                'lng': pharmacy.longitude|float if pharmacy.longitude is not none else none,
+                'label': pin_label,
+                'key': carto_api_key
+            }|tojson }};
+            var map = L.map(mapEl, { scrollWheelZoom: false }).setView([data.lat, data.lng], 16);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=' + data.key, {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+            var pin = document.createElement('div');
+            pin.className = 'pf-pin';
+            pin.textContent = data.label;      // textContent, so names can't inject HTML
+            L.marker([data.lat, data.lng], {
+                icon: L.divIcon({ className: '', html: pin, iconSize: [0, 0], iconAnchor: [0, 0] })
+            }).addTo(map);
+        }
+    })();
+    </script>
 {% endblock %}

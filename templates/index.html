@@ -1,199 +1,448 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'find' if results is not none else 'home' %}
 
 {% block title %}PharmaFind — find where your medicine is available{% endblock %}
 
 {% block head %}
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
 {% endblock %}
 
 {% block content %}
-    <div class="hero">
-        <h1>Which pharmacy has it?</h1>
-        <p class="tagline">Search a medicine to see stock, price and opening hours at pharmacies near you.</p>
-    </div>
 
-    <form id="searchForm" action="/search" method="get" class="search-panel">
-        <div class="search-row">
-    <div class="suggest-wrap">
-        <input type="text" name="q" placeholder="Medicine and area, e.g. Biogesic Quezon City" value="{{ query }}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="suggestList">
-        <ul id="suggestList" class="suggest-list" role="listbox" hidden></ul>
-    </div>
-    <button type="submit">Search</button>
-</div>
+{# ---------- small helpers ---------- #}
 
-        <div class="filters">
-            <label class="pill">
-                <input type="checkbox" name="in_stock_only" {% if in_stock_only %}checked{% endif %}>
-                <span>In stock only</span>
-            </label>
-            <label class="pill">
-                <input type="checkbox" name="open_now" {% if open_now %}checked{% endif %}>
-                <span>Open now</span>
-            </label>
+{% macro away(km) -%}
+    {%- if km is not none -%}
+        {%- if km < 1 -%}{{ (km * 1000)|round|int }} m{%- else -%}{{ "%.1f"|format(km) }} km{%- endif %} away
+    {%- endif -%}
+{%- endmacro %}
 
-            <div class="price-field">
-                <span class="currency">₱</span>
-                <input type="number" name="min_price" step="0.01" min="0" value="{{ min_price }}" placeholder="Min" aria-label="Minimum price">
-                <span class="dash">–</span>
-                <input type="number" name="max_price" step="0.01" min="0" value="{{ max_price }}" placeholder="Max" aria-label="Maximum price">
+{% macro heart_svg() -%}
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+{%- endmacro %}
+
+{% macro heart(pid, pname, is_fav) -%}
+    {% if session.customer_id %}
+        <form action="{{ url_for('toggle_favorite', pharmacy_id=pid) }}" method="post" class="hx-heart">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="{{ 'is-fav' if is_fav }}"
+                    aria-label="{{ 'Remove ' ~ pname ~ ' from favorites' if is_fav else 'Add ' ~ pname ~ ' to favorites' }}">{{ heart_svg() }}</button>
+        </form>
+    {% elif is_guest %}
+        <a class="hx-heart" href="{{ url_for('login', next=request.full_path) }}" aria-label="Log in to save {{ pname }}">{{ heart_svg() }}</a>
+    {% endif %}
+{%- endmacro %}
+
+{% macro badges(verified, opening, closing, avg, count) -%}
+    {% set open = is_open_now(opening, closing) %}
+    <p class="hx-meta">
+        {% if verified %}<span class="ok" title="Business permit and FDA license checked by PharmaFind">✓ Verified pharmacy</span>{% else %}<span class="muted" title="This pharmacy hasn't been verified yet">Unverified</span>{% endif %}
+        {% if open is not none %}<span class="sep">·</span><span class="{{ 'ok' if open else 'bad' }}">{{ 'Open now' if open else 'Closed now' }}</span>{% endif %}
+        {% if avg is not undefined %}<span class="sep">·</span>{% if avg %}<span class="star">★</span> {{ avg }} ({{ count }} review{{ '' if count == 1 else 's' }}){% else %}No reviews yet{% endif %}{% endif %}
+    </p>
+{%- endmacro %}
+
+{# The search bar: used by the landing page, the signed-in home and the results page. #}
+{% macro search_panel() -%}
+    <form id="searchForm" action="{{ url_for('search') }}" method="get" class="hx-search" role="search">
+        <div class="hx-bar">
+            <div class="hx-field suggest-wrap">
+                <label for="qInput">Medicine</label>
+                <input id="qInput" type="text" name="q" value="{{ query }}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="suggestList"
+                       placeholder="Enter brand or generic (paracetamol, Biogesic, cetirizine). Up to 5 medicines, separated by commas.">
+                <ul id="suggestList" class="suggest-list" role="listbox" hidden></ul>
             </div>
+            <div class="hx-field">
+                <label for="areaInput">Area</label>
+                <input id="areaInput" type="text" name="area" value="{{ area }}" maxlength="100" placeholder="Enter a city or barangay.">
+            </div>
+            <button type="submit" class="hx-go">Search</button>
+        </div>
 
-            <label class="sort-field">
-                Sort by
-                <select name="sort_by">
-                    <option value="relevance" {% if sort_by == "relevance" %}selected{% endif %}>Relevance</option>
-                    <option value="price" {% if sort_by == "price" %}selected{% endif %}>Lowest price</option>
-                    <option value="stock" {% if sort_by == "stock" %}selected{% endif %}>Most in stock</option>
-                    <option value="distance" {% if sort_by == "distance" %}selected{% endif %}>Nearest</option>
-                </select>
+        <div class="hx-filters">
+            <details class="hx-filter">
+                <summary>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+                    Filter
+                </summary>
+                <div class="hx-filter-pop">
+                    <label class="hx-check"><input type="checkbox" name="in_stock_only" {% if in_stock_only %}checked{% endif %}> In stock only</label>
+                    <label class="hx-check"><input type="checkbox" name="open_now" {% if open_now %}checked{% endif %}> Open now</label>
+                    <label class="hx-sort">Sort by
+                        <select name="sort_by">
+                            <option value="relevance" {% if sort_by == "relevance" %}selected{% endif %}>Relevance</option>
+                            <option value="price" {% if sort_by == "price" %}selected{% endif %}>Lowest price</option>
+                            <option value="stock" {% if sort_by == "stock" %}selected{% endif %}>Most in stock</option>
+                            <option value="distance" {% if sort_by == "distance" %}selected{% endif %}>Nearest</option>
+                        </select>
+                    </label>
+                </div>
+            </details>
+
+            <label class="hx-price">Minimum ₱
+                <input type="number" name="min_price" step="0.01" min="0" value="{{ min_price }}" placeholder="0.00" aria-label="Minimum price">
+            </label>
+            <label class="hx-price">Maximum ₱
+                <input type="number" name="max_price" step="0.01" min="0" value="{{ max_price }}" placeholder="0.00" aria-label="Maximum price">
             </label>
 
-            <button type="button" id="locBtn">Use my location</button>
-            <span id="locStatus">{% if lat and lng %}Location set{% endif %}</span>
+            <button type="button" id="locBtn" class="hx-loc">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                Use my location
+            </button>
+            <span id="locStatus" class="hx-locstatus" role="status">{% if lat and lng %}Location set{% endif %}</span>
         </div>
 
         <input type="hidden" name="lat" id="lat" value="{{ lat }}">
         <input type="hidden" name="lng" id="lng" value="{{ lng }}">
     </form>
+{%- endmacro %}
+
+{# =====================================================================
+   1. LOGGED-OUT LANDING PAGE
+   ===================================================================== #}
+{% if results is none and is_guest %}
+
+    <section class="hx-hero">
+        <span class="hx-pill p1"></span><span class="hx-pill p2"></span><span class="hx-pill p3"></span>
+        <span class="hx-pill p4"></span><span class="hx-pill p5"></span><span class="hx-pill p6"></span>
+        <div class="hx-hero-inner">
+            <div class="hx-hero-copy">
+                <p class="hx-kicker">Find medicines. Compare prices. Find nearby pharmacies.</p>
+                <h1>Need medicine today?<br><span>Find nearby pharmacies right away.</span></h1>
+                <p class="hx-hero-text">Make your next pharmacy trip count. Check reported stock, prices, and opening hours at nearby pharmacies with PharmaFind.</p>
+                <a class="hx-ghost" href="#search">Start searching
+                    <svg width="26" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M0 7h24M18 1l6 6-6 6"/></svg>
+                </a>
+            </div>
+            
+            <div class="hx-stage" aria-hidden="true">
+    <img class="hx-stage-img" src="{{ url_for('static', filename='img/phone.gif') }}" alt="" width="1170" height="658">
+
+            </div>
+    </section>
+
+    <section class="hx-band" id="search">
+        <h2>What medicine are you looking for?</h2>
+        <p>Search locally or nationwide. Sign in to track your favorite pharmacies and check stock.</p>
+        {{ search_panel() }}
+    </section>
+
+    <section class="hx-how" id="features">
+        <h2 class="hx-h2">How PharmaFind works</h2>
+        <p class="hx-sub">Three simple steps to find what you need.</p>
+        <ol class="hx-steps">
+            <li><span class="hx-num">01</span>
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
+                <h3>Search</h3><p>Enter a medicine or up to five, plus your area.</p></li>
+            <li><span class="hx-num">02</span>
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+                <h3>Compare</h3><p>Look at reported stock, prices and distance.</p></li>
+            <li><span class="hx-num">03</span>
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                <h3>View pharmacy</h3><p>Check the details and call before you go.</p></li>
+        </ol>
+    </section>
+
+    <section class="hx-nearby">
+        <div class="hx-nearby-copy">
+            <p class="hx-kicker is-small">Less guesswork, more clarity</p>
+            <h2>Find medicines nearby</h2>
+            <p class="hx-sub is-left">See what local pharmacies report in one place. Compare the details that matter to your visit.</p>
+            <ul class="hx-checks">
+                <li>Stock: availability and when it was updated</li>
+                <li>Price: per-unit costs in PHP</li>
+                <li>Distance: nearby options when location is available</li>
+                <li>Listings: verified pharmacy listings with reviews</li>
+                <li>Filter: by distance, open hours, and more</li>
+            </ul>
+        </div>
+        <div class="hx-example" aria-label="Example of a search result">
+            <p class="hx-example-tag">Example</p>
+            <article class="hx-card is-static">
+                <h3>Jeyanne Care Pharmacy</h3>
+                <p class="hx-addr">Diliman, Quezon City</p>
+                <p class="hx-meta"><span class="ok">✓ Verified pharmacy</span><span class="sep">·</span><span class="ok">Open now</span><span class="sep">·</span><span class="star">★</span> 4.7 (18 reviews)</p>
+                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 120 units reported</p></div><div class="hx-price-big">₱4.50</div></div>
+                <div class="hx-actions"><span class="hx-btn blue">View details</span><span class="hx-btn soft">Notify me</span></div>
+            </article>
+            <article class="hx-card is-static">
+                <h3>MeD Pharmacy</h3>
+                <p class="hx-addr">Litex, Quezon City</p>
+                <p class="hx-meta"><span class="ok">✓ Verified pharmacy</span><span class="sep">·</span><span class="ok">Open now</span><span class="sep">·</span><span class="star">★</span> 3.0 (10 reviews)</p>
+                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 100 units reported</p></div><div class="hx-price-big">₱5.50</div></div>
+                <div class="hx-actions"><span class="hx-btn blue">View details</span><span class="hx-btn soft">Notify me</span></div>
+            </article>
+        </div>
+    </section>
+
+    <section class="hx-more-band">
+        <h2>Get more from PharmaFind</h2>
+        <p>Your free account unlocks everything.</p>
+        <ul class="hx-perks">
+            <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                <h3>Keep your favorites</h3><p>Bookmark your go-to pharmacies and open them anytime with one tap.</p></li>
+            <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg>
+                <h3>Stay updated by email</h3><p>Choose stock and price updates. Unsubscribe anytime.</p></li>
+            <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+                <h3>Share your experience</h3><p>Write reviews to help your community find trustworthy pharmacies.</p></li>
+            <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 13l2 2 4-4"/></svg>
+                <h3>Help keep listings useful</h3><p>Report wrong prices or stock status so listings stay up to date for everyone.</p></li>
+        </ul>
+    </section>
+
+    <section class="hx-cta">
+        <div class="hx-cta-inner">
+            <div>
+                <h2>Find what you need. Stay updated.</h2>
+                <p>Registration is free. Save favorites and choose the email updates you want.</p>
+            </div>
+            <div class="hx-cta-btns">
+                <a class="hx-cta-solid" href="{{ url_for('register') }}">Register Account</a>
+                <a class="hx-cta-soft" href="{{ url_for('login') }}">Already registered? Log in</a>
+            </div>
+        </div>
+    </section>
+
+{# =====================================================================
+   2. SIGNED-IN HOME
+   ===================================================================== #}
+{% elif results is none %}
+
+    <div class="hx-wrap">
+        <section class="hx-panel">
+            <span class="hx-pill p1"></span><span class="hx-pill p2"></span><span class="hx-pill p3"></span><span class="hx-pill p4"></span>
+            <h1 class="hx-title">What medicine are you looking for?</h1>
+            <p class="hx-panel-sub">Search locally or nationwide. Track your favorite pharmacies and check stock.</p>
+            {{ search_panel() }}
+        </section>
+
+        {% if following %}
+        <section class="hx-news">
+            <h2 class="hx-h2">Good news, {{ first_name }}</h2>
+            <p class="hx-sub">The medicines and pharmacies you follow have updates for you.</p>
+            <div class="hx-track" id="followTrack">
+                {% for f in following %}
+                <article class="hx-follow">
+                    <p class="hx-fl">Following</p>
+                    <h3>{{ f.medicine_name }}</h3>
+                    <span class="hx-badge {{ f.status_key }}">{{ f.status_label }}</span>
+                    <div class="hx-rule"></div>
+                    <p class="hx-fl is-caps">Followed pharmacy</p>
+                    <div class="hx-fp">
+                        <div>
+                            <p class="hx-fp-name">{{ f.pharmacy_name }}</p>
+                            {{ badges(f.is_verified, f.opening_time, f.closing_time) }}
+                        </div>
+                        {% if f.price is not none %}<div class="hx-price-sm">₱{{ "%.2f"|format(f.price) }}<small>per unit</small></div>{% endif %}
+                    </div>
+                    {% if f.minutes_ago is not none %}<p class="hx-upd">Updated {{ f.minutes_ago|ago }}</p>{% endif %}
+                    <div class="hx-actions">
+                        <a class="hx-btn blue sm" href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">View pharmacy</a>
+                        <a class="hx-btn outline sm" href="{{ url_for('search', q=f.medicine_name) }}">Search again</a>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% if following|length > 1 %}<div class="hx-dots" id="followDots"></div>{% endif %}
+        </section>
+        {% endif %}
+
+        <section class="hx-opennow">
+            <h2 class="hx-h2">Open pharmacies near you</h2>
+            <p class="hx-sub">Pharmacies open right now. Call to confirm before you go.</p>
+            {% if open_pharmacies %}
+            <div class="hx-open-grid">
+                <ul class="hx-open-list" id="openList">
+                    {% for p in open_pharmacies %}
+                    <li {% if loop.index > 6 %}hidden{% endif %} data-lat="{{ p.latitude }}" data-lng="{{ p.longitude }}">
+                        <div>
+                            <a class="hx-open-name" href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a>
+                            <p class="hx-open-sub">
+                                <span class="ok">{% if p.opening_time == p.closing_time %}Open 24 hours{% else %}Open until {{ p.closing_time|clock }}{% endif %}</span>
+                                <span class="hx-dist"></span>
+                            </p>
+                        </div>
+                        {% if p.contact_number %}
+                            <a class="hx-call" data-phone="{{ p.contact_number }}" href="tel:{{ p.contact_number|replace(' ', '')|replace('-', '') }}">Call {{ p.contact_number }}</a>
+                        {% else %}
+                            <a class="hx-call" href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">View pharmacy</a>
+                        {% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                <div>
+                    <div id="map" class="hx-map" aria-label="Map of open pharmacies"></div>
+                    <p class="hx-note">Select a map pin to open that pharmacy. Distance is approximate and only shows once you share your location.</p>
+                </div>
+            </div>
+            {% else %}
+            <div class="hx-empty"><p class="hx-empty-t">No pharmacy is open right now.</p><p class="muted">Try again later, or search for a medicine above.</p></div>
+            {% endif %}
+        </section>
+    </div>
+
+{# =====================================================================
+   3. SEARCH RESULTS (single medicine grouped by pharmacy, or multi-medicine)
+   ===================================================================== #}
+{% else %}
+
+    <div class="hx-wrap">
+        <section class="hx-panel is-compact">
+            <span class="hx-pill p1"></span><span class="hx-pill p2"></span><span class="hx-pill p3"></span><span class="hx-pill p4"></span>
+            <h1 class="hx-title">What medicine are you looking for?</h1>
+            <p class="hx-panel-sub">Search locally or nationwide. {% if is_guest %}Sign in to track your favorite pharmacies and check stock.{% else %}Track your favorite pharmacies and check stock.{% endif %}</p>
+            {{ search_panel() }}
+        </section>
 
         {% for alt in alternatives %}
-        <div class="alt-box">
-            <p class="alt-title">Nothing in stock for “{{ alt.term }}” with these filters. Same active ingredient:</p>
-            <ul class="alt-list">
+        <div class="hx-alt">
+            <p class="hx-alt-t">Nothing in stock for “{{ alt.term }}” with these filters. Same active ingredient:</p>
+            <ul>
                 {% for a in alt.options %}
                 <li>
-                    <a href="{{ url_for('search', q=a.name, lat=lat or None, lng=lng or None, sort_by=sort_by) }}">{{ a.name }}</a>
-                    {% if a.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
+                    <a href="{{ url_for('search', q=a.name, area=area or None, lat=lat or None, lng=lng or None, sort_by=sort_by) }}">{{ a.name }}</a>
+                    {% if a.is_prescription %}<span class="hx-rx">Rx</span>{% endif %}
                     <span class="muted">{{ a.generic_name }} · from ₱{{ "%.2f"|format(a.min_price) }} · {{ a.pharmacy_count }} pharmac{{ 'y' if a.pharmacy_count == 1 else 'ies' }}</span>
                 </li>
                 {% endfor %}
             </ul>
             <p class="muted">Same active ingredient doesn't always mean the same strength or form. Check with a pharmacist (or your doctor for Rx items) before switching.</p>
         </div>
-    {% endfor %}
+        {% endfor %}
 
-    {% if results is none %}
-        <p class="start-hint">Try a brand or generic name — paracetamol, Biogesic, cetirizine. Turn on your location to sort by how far you'd have to walk.</p>
-        {% elif total > 0 %}
-        <div id="map"></div>
-
-        <div class="results-head">
-            <h2>Available near you</h2>
-            <p class="results-count">
-                {% if multi %}{{ total }} pharmac{{ 'y' if total == 1 else 'ies' }} for {{ terms|length }} medicines
-                {% else %}{{ total }} listing{{ '' if total == 1 else 's' }}{% if query %} for “{{ query }}”{% endif %}{% endif %}
-            </p>
+        {% if total > 0 %}
+        <div class="hx-results-head">
+            <h2 class="hx-h2 is-left">
+                {% if multi %}{{ terms|length }} medicines{% else %}{{ query }}{% endif %} · Grouped by pharmacy
+            </h2>
+            <p class="hx-count">{{ total }} {% if multi %}pharmac{{ 'y' if total == 1 else 'ies' }}{% else %}listing{{ '' if total == 1 else 's' }}{% endif %}{% if area %} in “{{ area }}”{% endif %}</p>
+            {% if pins %}
+            <div class="hx-toggle" role="group" aria-label="Switch between list and map">
+                <button type="button" class="is-on" data-view="list">List</button><button type="button" data-view="map">Map</button>
+            </div>
+            {% endif %}
         </div>
 
-        {% if multi %}
-        <ul class="results">
-            {% for g in groups %}
-            <li class="result">
-                <div class="result-head">
-                    <a class="result-name" href="{{ url_for('pharmacy_detail', pharmacy_id=g.pharmacy_id) }}">{{ g.pharmacy_name }}</a>
-                    {% if g.is_verified %}
-                        <span class="verified-badge" title="Business permit and FDA license checked by PharmaFind">✓ Verified</span>
-                    {% else %}
-                        <span class="unverified-badge" title="This pharmacy hasn't been verified yet">Unverified</span>
-                    {% endif %}
-                    <span class="multi-count {{ 'all' if g.available == terms|length else '' }}">{{ g.available }} of {{ terms|length }} in stock</span>
-                </div>
-                <div class="result-meta">
-                    <span>{{ g.address }}</span>
-                    <span>{{ g.opening_time|clock }}–{{ g.closing_time|clock }}</span>
-                    <span>{% if g.avg_rating %}{{ g.avg_rating }} ★ ({{ g.review_count }}){% else %}No reviews yet{% endif %}</span>
-                    {% if lat and lng and g.distance_km is not none %}<span class="result-distance">{{ "%.1f"|format(g.distance_km) }} km away</span>{% endif %}
-                </div>
-                <ul class="multi-items">
-                    {% for it in g.listings %}
-                    <li>
-                        <span class="multi-med">{{ it.medicine_name }}{% if it.is_prescription %} <span class="rx-badge">Rx</span>{% endif %}</span>
-                        <span class="result-price">₱{{ "%.2f"|format(it.price) }}</span>
-                        <span class="status {{ 'in-stock' if it.stock_qty > 0 else 'out-of-stock' }}">{{ it.status }}</span>
+        <div class="hx-grid {{ 'has-map' if pins }}" id="resultGrid" data-view="list">
+            <div class="hx-list-col">
+                <ul class="hx-cards">
+                {% if multi %}
+                    {% for g in groups %}
+                    <li class="hx-card">
+                        {{ heart(g.pharmacy_id, g.pharmacy_name, g.pharmacy_id in favorite_ids) }}
+                        <h3><a href="{{ url_for('pharmacy_detail', pharmacy_id=g.pharmacy_id) }}">{{ g.pharmacy_name }}</a></h3>
+                        <p class="hx-addr">{{ g.address }}{% if lat and lng and g.distance_km is not none %} · {{ away(g.distance_km) }}{% endif %}</p>
+                        {{ badges(g.is_verified, g.opening_time, g.closing_time, g.avg_rating, g.review_count) }}
+                        <p class="hx-count-chip {{ 'all' if g.available == terms|length }}">{{ g.available }} of {{ terms|length }} in stock</p>
+                        <ul class="hx-items">
+                            {% for it in g.listings %}
+                            <li class="hx-line">
+                                <div>
+                                    <strong>{{ it.medicine_name }}{% if it.generic_name %} · {{ it.generic_name }}{% endif %}</strong>{% if it.is_prescription %} <span class="hx-rx">Rx</span>{% endif %}
+                                    <p class="hx-stock {{ 'in' if it.stock_qty > 0 else 'out' }}">{% if it.stock_qty > 0 %}In stock · {{ it.stock_qty }} units reported{% else %}Out of stock{% endif %}</p>
+                                </div>
+                                <div class="hx-price-big">₱{{ "%.2f"|format(it.price) }}<small>per unit</small></div>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% if g.missing %}<p class="hx-missing">Not available here: {{ g.missing|join(', ') }}</p>{% endif %}
+                        {% if g.available > 1 %}<p class="hx-total">Total for what's in stock: ₱{{ "%.2f"|format(g.total_price) }}</p>{% endif %}
+                        <div class="hx-actions"><a class="hx-btn blue" href="{{ url_for('pharmacy_detail', pharmacy_id=g.pharmacy_id) }}">View details</a></div>
                     </li>
                     {% endfor %}
-                </ul>
-                {% if g.missing %}<p class="multi-missing">Not available here: {{ g.missing|join(', ') }}</p>{% endif %}
-                {% if g.available > 1 %}<p class="multi-total">Total for what's in stock: ₱{{ "%.2f"|format(g.total_price) }}</p>{% endif %}
-            </li>
-            {% endfor %}
-        </ul>
-        {% else %}
-
-        <ul class="results">
-            {% for r in results %}
-            <li class="result">
-                <div class="result-head">
-                    {% if session.customer_id %}
-                        <form action="{{ url_for('toggle_favorite', pharmacy_id=r.pharmacy_id) }}" method="post" class="fav-form">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="fav-btn {% if r.pharmacy_id in favorite_ids %}is-fav{% endif %}"
-                                    aria-label="{% if r.pharmacy_id in favorite_ids %}Remove {{ r.pharmacy_name }} from favorites{% else %}Add {{ r.pharmacy_name }} to favorites{% endif %}">
-                                {{ '★' if r.pharmacy_id in favorite_ids else '☆' }}
-                            </button>
-                        </form>
-                    {% elif is_guest %}
-                        <a class="fav-btn" href="{{ url_for('login', next=request.path) }}" aria-label="Log in to save {{ r.pharmacy_name }}">☆</a>
-                    {% endif %}
-                        <a class="result-name" href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a>
-                    {% if r.is_verified %}
-                        <span class="verified-badge" title="Business permit and FDA license checked by PharmaFind">✓ Verified</span>
-                    {% else %}
-                        <span class="unverified-badge" title="This pharmacy hasn't been verified yet">Unverified</span>
-                    {% endif %}
-                </div>
-
-                <p class="result-medicine">{{ r.medicine_name }}</p>
-                {% if r.is_prescription %}<span class="rx-badge">Rx</span>{% endif %}
-
-                <div class="result-meta">
-                    <span>{{ r.address }}</span>
-                    <span>{{ r.opening_time|clock }}–{{ r.closing_time|clock }}</span>
-                    <span>
-                        {% if r.avg_rating %}{{ r.avg_rating }} ★ ({{ r.review_count }}){% else %}No reviews yet{% endif %}
-                    </span>
-                </div>
-
-                <div class="result-side">
-                    <span class="result-price">₱{{ "%.2f"|format(r.price) }}</span>
-                    <span class="status {{ 'in-stock' if r.status == 'In Stock' else 'out-of-stock' }}">{{ r.status }}</span>
-                    {% if session.customer_id %}
-                        {% set following = (r.pharmacy_id, r.medicine_id) in subscribed %}
-                        <form action="{{ url_for('toggle_follow', pharmacy_id=r.pharmacy_id, medicine_id=r.medicine_id) }}" method="post">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="follow-btn {{ 'is-following' if following else '' }}">{{ 'Following ✓' if following else 'Notify me' }}</button>
-                        </form>
-                    {% elif is_guest %}
-                        <a class="follow-btn" href="{{ url_for('login', next=request.path) }}">Notify me</a>
-                    {% endif %}
-                    <span class="result-updated {{ 'stale' if r.minutes_ago is not none and r.minutes_ago > 10080 else '' }}">Updated {{ r.minutes_ago|ago }}</span>
-                    {% if lat and lng %}<span class="result-distance">{{ "%.1f"|format(r.distance_km) }} km away</span>{% endif %}
-                </div>
-            </li>
-            {% endfor %}
-                </ul>
-
+                {% else %}
+                    {% for r in results %}
+                    <li class="hx-card">
+                        {{ heart(r.pharmacy_id, r.pharmacy_name, r.pharmacy_id in favorite_ids) }}
+                        <h3><a href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a></h3>
+                        <p class="hx-addr">{{ r.address }}{% if lat and lng and r.distance_km is not none %} · {{ away(r.distance_km) }}{% endif %}</p>
+                        {{ badges(r.is_verified, r.opening_time, r.closing_time, r.avg_rating, r.review_count) }}
+                        <div class="hx-line">
+                            <div>
+                                <strong>{{ r.medicine_name }}{% if r.generic_name %} · {{ r.generic_name }}{% endif %}</strong>{% if r.is_prescription %} <span class="hx-rx">Rx</span>{% endif %}
+                                <p class="hx-stock {{ 'in' if r.stock_qty > 0 else 'out' }}">{% if r.stock_qty > 0 %}In stock · {{ r.stock_qty }} units reported{% else %}Out of stock{% endif %}</p>
+                            </div>
+                            <div class="hx-price-big">₱{{ "%.2f"|format(r.price) }}<small>per unit</small></div>
+                        </div>
+                        <p class="hx-upd {{ 'stale' if r.minutes_ago is not none and r.minutes_ago > 10080 }}">Updated {{ r.minutes_ago|ago }} · Verification does not guarantee inventory.</p>
+                        <div class="hx-actions">
+                            <a class="hx-btn blue" href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">View details</a>
+                            {% if session.customer_id %}
+                                {% set following_it = (r.pharmacy_id, r.medicine_id) in subscribed %}
+                                <form action="{{ url_for('toggle_follow', pharmacy_id=r.pharmacy_id, medicine_id=r.medicine_id) }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="hx-btn {{ 'blue' if following_it else 'soft' }}">{{ 'Following ✓' if following_it else 'Notify me' }}</button>
+                                </form>
+                            {% elif is_guest %}
+                                <a class="hx-btn dashed" href="{{ url_for('login', next=request.full_path) }}">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                                    Notify me · Sign in</a>
+                            {% endif %}
+                        </div>
+                    </li>
+                    {% endfor %}
                 {% endif %}
+                </ul>
 
-        {% if pages > 1 %}
-        <nav class="pager" aria-label="Pagination">
-            {% if prev_url %}<a href="{{ prev_url }}">← Previous</a>{% endif %}
-            <span class="muted">Page {{ page }} of {{ pages }}</span>
-            {% if next_url %}<a href="{{ next_url }}">Next →</a>{% endif %}
-        </nav>
-        {% endif %}
-    {% else %}
+                {% if pages > 1 %}
+                <nav class="hx-pager" aria-label="Pagination">
+                    {% if prev_url %}<a class="hx-btn soft" href="{{ prev_url }}">Previous</a>{% endif %}
+                    <span class="muted">Page {{ page }} of {{ pages }}</span>
+                    {% if next_url %}<a class="hx-btn blue" href="{{ next_url }}">Show more pharmacies</a>{% endif %}
+                </nav>
+                {% endif %}
+            </div>
 
-        <div class="empty">
-            <p class="no-results">No pharmacy listed “{{ query }}”.</p>
-            <p class="muted">Check the spelling, try the generic name instead of the brand, or clear the stock and price filters above.</p>
+            {% if pins %}
+            <div class="hx-map-col">
+                <div id="map" class="hx-map" aria-label="Map of results"></div>
+                <p class="hx-note">Select a map pin to open that pharmacy. Distance is approximate when a location is available.</p>
+            </div>
+            {% endif %}
         </div>
-    {% endif %}
+
+        {% else %}
+        <div class="hx-empty">
+            {% if query %}
+                <p class="hx-empty-t">No pharmacy listed “{{ query }}”{% if area %} in “{{ area }}”{% endif %}.</p>
+                <p class="muted">Check the spelling, try the generic name instead of the brand, or clear the area, stock and price filters above.</p>
+            {% else %}
+                <p class="hx-empty-t">Type a medicine to search.</p>
+                <p class="muted">Try a brand or generic name: paracetamol, Biogesic, cetirizine.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+    <script>
+        // On a computer, "Call 09xx..." copies the number instead of opening the "pick an app" box.
+        // On a phone it still dials as usual.
+        (function () {
+            if (!window.matchMedia("(pointer: fine)").matches) return;
+            document.addEventListener("click", function (e) {
+                var link = e.target.closest("a.hx-call[data-phone]");
+                if (!link) return;
+                e.preventDefault();
+                var original = link.getAttribute("data-original") || link.textContent;
+                link.setAttribute("data-original", original);
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(link.getAttribute("data-phone")).then(function () {
+                        link.textContent = "Number copied!";
+                        setTimeout(function () { link.textContent = original; }, 1500);
+                    });
+                }
+            });
+        })();
+    </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
+        // ---- autocomplete (unchanged) ----
         (function () {
     const form = document.getElementById('searchForm');
     const input = form.querySelector('input[name="q"]');
@@ -272,6 +521,8 @@
 
     input.addEventListener('blur', close);
 })();
+
+        // ---- use my location ----
         document.getElementById('locBtn').addEventListener('click', function () {
             const status = document.getElementById('locStatus');
             if (!navigator.geolocation) {
@@ -284,6 +535,8 @@
                     document.getElementById('lat').value = position.coords.latitude;
                     document.getElementById('lng').value = position.coords.longitude;
                     status.textContent = 'Location set — search again to sort by distance.';
+                    // the home page re-sorts "open pharmacies" right away
+                    if (window.pfLocated) window.pfLocated(position.coords.latitude, position.coords.longitude);
                 },
                 function (error) {
                     status.textContent = 'Could not get location: ' + error.message;
@@ -291,8 +544,9 @@
             );
         });
 
-        // Pharmacy pin data passed from Flask. |tojson keeps quotes and
-        // apostrophes in names from breaking (or injecting into) this script.
+        // ---- map ----
+        // Pin data passed from Flask. |tojson keeps quotes and apostrophes in names
+        // from breaking (or injecting into) this script.
         const pharmacyResults = {{ (pins or [])|tojson }};
 
         const userLat = "{{ lat }}";
@@ -323,60 +577,117 @@
 
         const userIcon = L.divIcon({
             className: 'custom-pin user-pin',
-            html: `<div style="
-                width: 16px;
-                height: 16px;
-                background: radial-gradient(circle at 35% 30%, #7fb0ff, #2f6fd6);
-                border: 3px solid white;
-                border-radius: 50%;
-                box-shadow: 0 0 0 5px rgba(66,133,244,0.25), 0 2px 4px rgba(0,0,0,0.4);
-            "></div>`,
+            html: `<div class="user-pin-dot"></div>`,
             iconSize: [22, 22],
             iconAnchor: [11, 11],
             popupAnchor: [0, -14]
         });
 
-        if (pharmacyResults.length > 0) {
-            const mapDiv = document.getElementById('map');
-            mapDiv.style.display = 'block';
+        let leafletMap = null, userMarker = null;
+        const mapBounds = [];
 
-            const map = L.map('map');
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+            });
+        }
+
+        function placeUser(lat, lng) {
+            if (!leafletMap) return;
+            if (userMarker) userMarker.remove();
+            userMarker = L.marker([lat, lng], { icon: userIcon }).addTo(leafletMap);
+            userMarker.bindPopup("Your location");
+            mapBounds.push([lat, lng]);
+            leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
+        }
+
+        if (pharmacyResults.length > 0 && document.getElementById('map')) {
+            leafletMap = L.map('map');
 
             L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
                 attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
                 subdomains: 'abcd',
                 maxZoom: 20
-            }).addTo(map);
-
-            const bounds = [];
-
-            function esc(s) {
-                return String(s).replace(/[&<>"']/g, function (c) {
-                return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
-                });
-            }
+            }).addTo(leafletMap);
 
             pharmacyResults.forEach(function (ph) {
-            const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(map);
-            marker.bindPopup(
-            "<strong>" + esc(ph.name) + "</strong><br>" +
-            esc(ph.medicine) + " — ₱" + ph.price.toFixed(2) + "<br>" +
-            esc(ph.status) + "<br>" +
-            esc(ph.address)
-                );
-            bounds.push([ph.lat, ph.lng]);
-        });
+                const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(leafletMap);
+                let html = "<strong>" + esc(ph.name) + "</strong>";
+                if (ph.medicine) {
+                    html += "<br>" + esc(ph.medicine) + (typeof ph.price === 'number' ? " — ₱" + ph.price.toFixed(2) : "");
+                }
+                if (ph.status) html += "<br>" + esc(ph.status);
+                html += "<br>" + esc(ph.address);
+                if (ph.id) html += '<br><a href="/pharmacy/' + encodeURIComponent(ph.id) + '">View pharmacy</a>';
+                marker.bindPopup(html);
+                mapBounds.push([ph.lat, ph.lng]);
+            });
 
             if (userLat && userLng) {
-                const userMarker = L.marker(
-                    [parseFloat(userLat), parseFloat(userLng)],
-                    { icon: userIcon }
-                ).addTo(map);
-                userMarker.bindPopup("Your location");
-                bounds.push([parseFloat(userLat), parseFloat(userLng)]);
+                const userMarkerInit = L.marker([parseFloat(userLat), parseFloat(userLng)], { icon: userIcon }).addTo(leafletMap);
+                userMarkerInit.bindPopup("Your location");
+                mapBounds.push([parseFloat(userLat), parseFloat(userLng)]);
             }
 
-            map.fitBounds(bounds, { padding: [30, 30] });
+            leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
         }
+
+        // ---- results page: List / Map switch (phones only) ----
+        (function () {
+            const grid = document.getElementById('resultGrid');
+            if (!grid) return;
+            document.querySelectorAll('.hx-toggle button').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    grid.dataset.view = btn.dataset.view;
+                    document.querySelectorAll('.hx-toggle button').forEach(function (b) { b.classList.toggle('is-on', b === btn); });
+                    if (btn.dataset.view === 'map' && leafletMap) setTimeout(function () { leafletMap.invalidateSize(); }, 50);
+                });
+            });
+        })();
+
+        // ---- home page: "Good news" dots ----
+        (function () {
+            const track = document.getElementById('followTrack');
+            const dots = document.getElementById('followDots');
+            if (!track || !dots) return;
+            const cards = Array.from(track.children);
+            cards.forEach(function (card, i) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.setAttribute('aria-label', 'Show update ' + (i + 1));
+                b.addEventListener('click', function () { track.scrollTo({ left: card.offsetLeft, behavior: 'smooth' }); });
+                dots.appendChild(b);
+            });
+            function sync() {
+                let idx = 0, best = Infinity;
+                cards.forEach(function (c, i) {
+                    const d = Math.abs(c.offsetLeft - track.scrollLeft);
+                    if (d < best) { best = d; idx = i; }
+                });
+                Array.from(dots.children).forEach(function (b, i) { b.classList.toggle('on', i === idx); });
+            }
+            track.addEventListener('scroll', sync, { passive: true });
+            sync();
+        })();
+
+        // ---- home page: sort "open pharmacies" by distance once location is shared ----
+        window.pfLocated = function (lat, lng) {
+            placeUser(lat, lng);
+            const list = document.getElementById('openList');
+            if (!list) return;
+            function km(aLat, aLng, bLat, bLng) {
+                const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+                const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
+                return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+            }
+            const lis = Array.from(list.children);
+            lis.forEach(function (li) { li.dataset.d = km(lat, lng, parseFloat(li.dataset.lat), parseFloat(li.dataset.lng)); });
+            lis.sort(function (a, b) { return a.dataset.d - b.dataset.d; }).forEach(function (li, i) {
+                list.appendChild(li);
+                li.hidden = i >= 6;
+                const d = parseFloat(li.dataset.d);
+                li.querySelector('.hx-dist').textContent = '· ' + (d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km') + ' away';
+            });
+        };
     </script>
 {% endblock %}

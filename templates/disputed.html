@@ -1,67 +1,82 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
+{% set active_nav = 'disputed' %}
 
 {% block title %}Disputed listings — PharmaFind{% endblock %}
 
 {% block content %}
+<header class="sw-head">
     <h1>Disputed listings</h1>
-    <p class="muted">
-        {% if is_admin %}<a href="{{ url_for('admin_dashboard') }}">← Admin dashboard</a>
-        {% else %}<a href="{{ url_for('staff_dashboard') }}">← Dashboard</a>{% endif %}
-        · Customers said the stock was different from what's listed, in the last {{ days }} days. Updating a listing clears it.
-    </p>
+    <p class="sw-sub">Review and manage medicine listings flagged for incorrect stock status or other reported discrepancies.</p>
+</header>
 
-    {% if rows %}
-    <table class="staff-table">
-        <thead>
-            <tr>
-                {% if is_admin %}<th>Pharmacy</th>{% endif %}
-                <th>Medicine</th>
-                <th>Listed as</th>
-                <th>Disagreed</th>
-                <th>Last updated</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for r in rows %}
-            <tr>
-                {% if is_admin %}
-                <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">{{ r.pharmacy_name }}</a></td>
-                {% endif %}
-                <td>{{ r.medicine_name }}</td>
-                <td>
-                    <span class="status {{ 'in-stock' if r.stock_qty > 0 else 'out-of-stock' }}">
-                        {{ 'In Stock' if r.stock_qty > 0 else 'Out of Stock' }}
-                    </span>
-                </td>
-                <td>{{ r.mismatches }} of {{ r.answers }} answers</td>
-                <td class="muted">{{ r.minutes_ago|ago }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+<div class="sw-notewrap">
+    <p class="sw-note-title is-warn">Why is a listing disputed?</p>
+    <p class="sw-note">A dispute appears after at least {{ dispute_min }} customers in the last {{ days }} days disagree with the stock listing. Check your actual inventory, then update the stock and price to clear it. If the listing is already right, mark it as correct.</p>
+</div>
+
+<section class="sw-card">
+    <h2>Needs inventory review</h2>
+
+    {% for r in rows %}
+        {% set label = (r.medicine_name ~ ' ' ~ (r.strength or ''))|trim %}
+        {% set listed_in = r.stock_qty > 0 %}
+        <article class="sw-dispute">
+            <div>
+                <div class="sw-dispute-title">
+                    <strong class="sw-dispute-name">{{ label }}</strong>
+                    {% if r.dosage_form %}<span class="sw-pill">{{ r.dosage_form }}</span>{% endif %}
+                    <span class="sw-pill is-amber">Pending</span>
+                </div>
+                <p class="sw-med-sub">PF-{{ r.medicine_id }} · {{ r.stock_qty }} units listed · ₱{{ '%.2f'|format(r.price) }} / unit · updated {{ r.minutes_ago|ago }}</p>
+            </div>
+            <div class="sw-dispute-actions">
+                <button type="button" class="sw-btn-soft" data-toggle="why-{{ r.medicine_id }}">View dispute</button>
+                <form action="{{ url_for('staff_dispute_resolve', medicine_id=r.medicine_id) }}" method="post"
+                      data-confirm="Mark {{ label }} as correct as listed?"
+                      data-confirm-body="Only do this after checking your shelf. The listing stays as it is and the dispute is cleared."
+                      data-confirm-yes="Listing is correct" data-confirm-no="Cancel">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="sw-btn-ghost">Listing is correct</button>
+                </form>
+                <button type="button" class="sw-btn" data-open="upd-{{ r.medicine_id }}">Update inventory &amp; clear dispute</button>
+            </div>
+
+            <div class="sw-dispute-more" id="why-{{ r.medicine_id }}" hidden>
+                <dl class="sw-dispute-facts">
+                    <div><dt>Your listing says</dt><dd>{% if listed_in %}In stock · {{ r.stock_qty }} units{% else %}Out of stock{% endif %}</dd></div>
+                    <div><dt>Customers who found it in stock</dt><dd>{{ r.said_in|int }}</dd></div>
+                    <div><dt>Customers who found it out of stock</dt><dd>{{ r.said_out|int }}</dd></div>
+                    <div><dt>Answers that disagree with the listing</dt><dd>{{ r.mismatches|int }} of {{ r.answers }} since your last update</dd></div>
+                    <div><dt>Latest customer answer</dt><dd>{{ r.last_answer_minutes|ago }}</dd></div>
+                </dl>
+            </div>
+
+            <dialog id="upd-{{ r.medicine_id }}" class="sw-meddialog sw-dispdialog" aria-labelledby="updt-{{ r.medicine_id }}">
+                <form action="{{ url_for('staff_dispute_update', medicine_id=r.medicine_id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <h2 id="updt-{{ r.medicine_id }}">Update inventory</h2>
+                    <p class="sw-med-sub">{{ label }}{% if r.dosage_form %} · {{ r.dosage_form }}{% endif %}. Enter what you actually have on the shelf. Saving clears this dispute.</p>
+                    <div class="sw-fieldwrap">
+                        <label class="sw-field"><span>Units in stock</span>
+                            <input type="number" name="stock_qty" value="{{ r.stock_qty }}" min="0" max="{{ max_stock }}" step="1" inputmode="numeric" required>
+                        </label>
+                    </div>
+                    <div class="sw-fieldwrap">
+                        <label class="sw-field"><span>Price per unit (₱)</span>
+                            <input type="number" name="price" value="{{ '%.2f'|format(r.price) }}" min="0" max="{{ max_price }}" step="0.01" inputmode="decimal" required>
+                        </label>
+                    </div>
+                    <div class="sw-dialog-actions">
+                        <button type="button" class="sw-btn-ghost" data-close>Cancel</button>
+                        <button type="submit" class="sw-btn">Update &amp; clear dispute</button>
+                    </div>
+                </form>
+            </dialog>
+        </article>
     {% else %}
-        <p class="muted">Nothing disputed right now.</p>
-    {% endif %}
+        <p class="sw-empty">No disputed listings. Customer answers match what you've listed.</p>
+    {% endfor %}
 
-    {% if is_admin %}
-        <h2>Pharmacies whose data is often wrong</h2>
-        <p class="muted">At least 40% of customer answers in the last {{ flag_days }} days disagreed with the listing.</p>
-        {% if flagged %}
-        <table class="staff-table">
-            <thead>
-                <tr><th>Pharmacy</th><th>Wrong / answers</th></tr>
-            </thead>
-            <tbody>
-                {% for f in flagged %}
-                <tr>
-                    <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">{{ f.name }}</a></td>
-                    <td>{{ f.wrong }} / {{ f.total }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-            <p class="muted">None flagged.</p>
-        {% endif %}
-    {% endif %}
+    <div class="sw-pager"><span>{{ rows|length }} disputed listing{{ '' if rows|length == 1 else 's' }}</span></div>
+</section>
 {% endblock %}

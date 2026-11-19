@@ -1,186 +1,195 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
+{% set active_nav = 'profile' %}
 
 {% block title %}Pharmacy profile — PharmaFind{% endblock %}
 
-{% block content %}
+{% block head %}
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <h1>Pharmacy profile</h1>
-    <p class="muted">
-        <a href="{{ url_for('staff_dashboard') }}">← Dashboard</a> ·
-        <a href="{{ url_for('pharmacy_detail', pharmacy_id=pharmacy.pharmacy_id) }}">View public page</a>
-    </p>
-
-    <div class="auth-card wide">
-            <form method="post" enctype="multipart/form-data" id="profileForm">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <p class="muted" style="margin:0">Pharmacy name</p>
-            <p style="margin:0 0 .6rem"><strong>{{ pharmacy.name }}</strong> 🔒</p>
-            <p class="muted" style="margin:0">Address</p>
-            <p style="margin:0 0 .3rem"><strong>{{ pharmacy.address }}</strong> 🔒</p>
-            <p class="muted form-hint">Name and address can't be changed here. Contact an administrator if they need correcting.</p>
-            <label>
-                Description
-                <textarea name="description" rows="4" maxlength="1000">{{ pharmacy.description or '' }}</textarea>
-            </label>
-
-            <div class="form-row">
-                <label>Opens <input type="time" name="opening_time" value="{{ pharmacy.opening_time|hhmm }}"></label>
-                <label>Closes <input type="time" name="closing_time" value="{{ pharmacy.closing_time|hhmm }}"></label>
-            </div>
-            <label class="checkbox-row"><input type="checkbox" name="is_24h" {% if pharmacy.is_24h %}checked{% endif %}> Open 24 hours</label>
-
-            <label>Contact number <input type="tel" name="contact_number" maxlength="30" value="{{ pharmacy.contact_number or '' }}"></label>
-
-            <hr class="form-divider">
-
-            <p class="muted" style="margin:0">Map location</p>
-            <div style="display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.5rem 0;">
-                <button type="button" id="findBtn" class="btn secondary">Find my address on map</button>
-                <button type="button" id="locBtnReg" class="btn secondary">Use my current location</button>
-                <span id="locStatusReg" class="muted"></span>
-            </div>
-            <div id="pinMap" style="height:320px; border-radius:8px; margin-bottom:.4rem;"></div>
-            <p class="muted form-hint">Click the map or drag the pin to mark your pharmacy's exact entrance. Customers use this pin to find you and for distance search.</p>
-            <input type="hidden" name="latitude" id="latitude" value="{{ pharmacy.latitude if pharmacy.latitude is not none else '' }}">
-            <input type="hidden" name="longitude" id="longitude" value="{{ pharmacy.longitude if pharmacy.longitude is not none else '' }}">
-            <hr class="form-divider">
-
-            <label class="checkbox-row"><input type="checkbox" name="has_delivery" {% if pharmacy.has_delivery %}checked{% endif %}> Offers delivery</label>
-            <label class="checkbox-row"><input type="checkbox" name="senior_discount" {% if pharmacy.senior_discount %}checked{% endif %}> Senior citizen discount</label>
-            <label class="checkbox-row"><input type="checkbox" name="pwd_discount" {% if pharmacy.pwd_discount %}checked{% endif %}> PWD discount</label>
-
-            <p class="muted" style="margin:0">Payment methods accepted</p>
-            {% for key, label in payment_labels.items() %}
-                <label class="checkbox-row"><input type="checkbox" name="payment" value="{{ key }}" {% if key in selected_payments %}checked{% endif %}> {{ label }}</label>
-            {% endfor %}
-
-            <hr class="form-divider">
-
-            <label>
-                Logo (square works best)
-                <input type="file" name="logo" accept="image/png,image/jpeg,image/webp">
-            </label>
-            {% if pharmacy.logo %}
-                <img class="pharmacy-logo" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.logo) }}" alt="">
-                <label class="checkbox-row"><input type="checkbox" name="remove_logo"> Remove logo</label>
-            {% endif %}
-
-            <label>
-                Cover photo (wide)
-                <input type="file" name="cover" accept="image/png,image/jpeg,image/webp">
-            </label>
-            {% if pharmacy.cover %}
-                <img class="pharmacy-cover" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.cover) }}" alt="">
-                <label class="checkbox-row"><input type="checkbox" name="remove_cover"> Remove cover photo</label>
-            {% endif %}
-
-            <button type="submit" class="btn">Save profile</button>
-        </form>
-    </div>
-
-    <h2>Gallery</h2>
-    {% if photos %}
-    <div class="gallery">
-        {% for ph in photos %}
-        <div>
-            <img src="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" alt="">
-            <form action="{{ url_for('staff_photo_delete', photo_id=ph.photo_id) }}" method="post" onsubmit="return confirm('Delete this photo?');">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="btn small danger">Delete</button>
-            </form>
-        </div>
-        {% endfor %}
-    </div>
-    {% endif %}
-
-    <form action="{{ url_for('staff_photo_add') }}" method="post" enctype="multipart/form-data" class="inline-update-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="file" name="photos" accept="image/png,image/jpeg,image/webp" multiple required>
-        <button type="submit" class="btn small">Upload</button>
-    </form>
-    <p class="form-hint muted">Up to {{ max_photos }} photos. Uploads are checked and re-saved, so location data in photos is removed.</p>
 {% endblock %}
+
+{% block content %}
+{% set ro = not is_owner %}
+<header class="sw-head">
+    <h1>Pharmacy Profile</h1>
+    <p class="sw-sub">{{ 'Manage how your pharmacy appears to customers.' if is_owner else 'This is how your pharmacy appears to customers. Only the owner can edit it.' }}
+        <a href="{{ url_for('pharmacy_detail', pharmacy_id=pharmacy.pharmacy_id) }}">View public page</a></p>
+</header>
+
+<form method="post" enctype="multipart/form-data" id="profileForm" class="sw-mt-26">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <section class="sw-card is-blue sw-section">
+        <h2 class="is-big">About your pharmacy</h2>
+        <div class="sw-field is-locked"><span>Pharmacy name</span><input type="text" value="{{ pharmacy.name }}" disabled></div>
+        <label class="sw-field"><span>Description</span>
+            <textarea name="description" maxlength="1000" {{ 'disabled' if ro }}>{{ pharmacy.description or '' }}</textarea></label>
+        <div class="sw-grid2">
+            <label class="sw-field"><span>Phone number</span>
+                <input type="tel" name="contact_number" maxlength="30" value="{{ pharmacy.contact_number or '' }}" {{ 'disabled' if ro }}></label>
+            <label class="sw-field"><span>Business email</span>
+                <input type="email" name="pharmacy_email" maxlength="150" value="{{ pharmacy.email or '' }}" {{ 'disabled' if ro }}></label>
+        </div>
+        <p class="sw-hint">Phone and business email are shown to customers. This is separate from your private login email. The pharmacy name can't be changed here, so contact an administrator if it needs correcting.</p>
+    </section>
+
+    <section class="sw-card is-blue sw-section">
+        <h2 class="is-big">Opening days and hours</h2>
+        <div class="sw-days" role="group" aria-label="Days open">
+            {% for code in day_codes %}
+                <label class="sw-day" title="{{ day_names[code] }}">
+                    <input type="checkbox" name="days_open" value="{{ code }}" {{ 'checked' if code in picked }} {{ 'disabled' if ro }}>
+                    <span>{{ code }}</span>
+                </label>
+            {% endfor %}
+        </div>
+        <div class="sw-grid2">
+            <label class="sw-field"><span>Opening time</span>
+                <input type="time" name="opening_time" id="openTime" value="{{ pharmacy.opening_time|hhmm }}" {{ 'disabled' if ro }}></label>
+            <label class="sw-field"><span>Closing time</span>
+                <input type="time" name="closing_time" id="closeTime" value="{{ pharmacy.closing_time|hhmm }}" {{ 'disabled' if ro }}></label>
+        </div>
+        <label class="sw-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if pharmacy.is_24h }} {{ 'disabled' if ro }}> Open 24 hours on the days above</label>
+        <p class="sw-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>
+    </section>
+
+    <section class="sw-card is-blue sw-section">
+        <h2 class="is-big">Address &amp; map</h2>
+        <div class="sw-field is-locked"><span>Street address</span><input type="text" value="{{ pharmacy.address }}" disabled></div>
+        {% if is_owner %}
+            <div class="sw-maptools">
+                <button type="button" id="findBtn" class="sw-btn-soft is-sm">Find my address on map</button>
+                <button type="button" id="locBtnReg" class="sw-btn-soft is-sm">Use my current location</button>
+                <span id="locStatusReg" class="sw-hint" role="status"></span>
+            </div>
+        {% endif %}
+        <div id="pinMap" class="sw-map" aria-label="Pharmacy location map"></div>
+        <p class="sw-hint">{{ 'Click the map or drag the pin to mark your pharmacy entrance. Customers use this pin to find you and for distance search.' if is_owner else 'Only the owner can move the pin.' }}</p>
+        <input type="hidden" name="latitude" id="latitude" value="{{ pharmacy.latitude if pharmacy.latitude is not none else '' }}">
+        <input type="hidden" name="longitude" id="longitude" value="{{ pharmacy.longitude if pharmacy.longitude is not none else '' }}">
+    </section>
+
+    <section class="sw-card is-blue sw-section">
+        <h2 class="is-big">Services and payments</h2>
+        <label class="sw-check"><input type="checkbox" name="has_delivery" {{ 'checked' if pharmacy.has_delivery }} {{ 'disabled' if ro }}> Offers delivery</label>
+        <label class="sw-check"><input type="checkbox" name="senior_discount" {{ 'checked' if pharmacy.senior_discount }} {{ 'disabled' if ro }}> Senior citizen discount</label>
+        <label class="sw-check"><input type="checkbox" name="pwd_discount" {{ 'checked' if pharmacy.pwd_discount }} {{ 'disabled' if ro }}> PWD discount</label>
+        <p class="sw-hint sw-mt-18">Payment methods accepted</p>
+        {% for key, label in payment_labels.items() %}
+            <label class="sw-check"><input type="checkbox" name="payment" value="{{ key }}" {{ 'checked' if key in selected_payments }} {{ 'disabled' if ro }}> {{ label }}</label>
+        {% endfor %}
+    </section>
+
+    <section class="sw-card is-blue sw-section">
+        <h2 class="is-big">Logo and cover photo</h2>
+        <label class="sw-field"><span>Logo (square works best)</span>
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" {{ 'disabled' if ro }}></label>
+        {% if pharmacy.logo %}
+            <img class="sw-preview" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.logo) }}" alt="Current logo">
+            {% if is_owner %}<label class="sw-check"><input type="checkbox" name="remove_logo"> Remove logo</label>{% endif %}
+        {% endif %}
+        <label class="sw-field"><span>Cover photo (wide)</span>
+            <input type="file" name="cover" accept="image/png,image/jpeg,image/webp" {{ 'disabled' if ro }}></label>
+        {% if pharmacy.cover %}
+            <img class="sw-preview" src="{{ url_for('static', filename='pharmacy_photos/' ~ pharmacy.cover) }}" alt="Current cover photo">
+            {% if is_owner %}<label class="sw-check"><input type="checkbox" name="remove_cover"> Remove cover photo</label>{% endif %}
+        {% endif %}
+    </section>
+
+    {% if is_owner %}
+        <div class="sw-savebar"><button type="submit" class="sw-btn-grad">Save pharmacy profile</button></div>
+    {% endif %}
+</form>
+
+<section class="sw-card is-blue sw-mt-26">
+    <h2 class="is-big">Pharmacy gallery</h2>
+    {% if photos %}
+        <div class="sw-gallery">
+            {% for ph in photos %}
+                <div>
+                    <img src="{{ url_for('static', filename='pharmacy_photos/' ~ ph.filename) }}" alt="">
+                    {% if is_owner %}
+                        <form action="{{ url_for('staff_photo_delete', photo_id=ph.photo_id) }}" method="post" data-confirm="Delete this photo?">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="sw-btn-danger sw-btn is-sm">Delete</button>
+                        </form>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <p class="sw-empty">No gallery photos yet.</p>
+    {% endif %}
+    {% if is_owner %}
+        <form action="{{ url_for('staff_photo_add') }}" method="post" enctype="multipart/form-data" class="sw-mt-18">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="sw-field"><span>Add photos</span><input type="file" name="photos" accept="image/png,image/jpeg,image/webp" multiple required></label>
+            <p class="sw-hint">Up to {{ max_photos }} photos. Uploads are checked and re-saved, so location data in photos is removed.</p>
+            <p class="sw-mt-12"><button type="submit" class="sw-btn is-sm">Upload</button></p>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}
+
 {% block scripts %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (function () {
-    const latInput = document.getElementById('latitude');
-    const lngInput = document.getElementById('longitude');
-    const status = document.getElementById('locStatusReg');
-    const addressText = {{ pharmacy.address|tojson }};
-    const startLat = {{ pharmacy.latitude|float if pharmacy.latitude is not none else 'null' }};
-    const startLng = {{ pharmacy.longitude|float if pharmacy.longitude is not none else 'null' }};
+    var canEdit = {{ 'true' if is_owner else 'false' }};
+    var latInput = document.getElementById('latitude');
+    var lngInput = document.getElementById('longitude');
+    var status = document.getElementById('locStatusReg');
+    var addressText = {{ pharmacy.address|tojson }};
+    var startLat = {{ pharmacy.latitude|float if pharmacy.latitude is not none else 'null' }};
+    var startLng = {{ pharmacy.longitude|float if pharmacy.longitude is not none else 'null' }};
+    var CARTO_API_KEY = {{ carto_api_key|tojson }};
 
-    const map = L.map('pinMap').setView([startLat ?? 14.6760, startLng ?? 121.0437], startLat !== null ? 17 : 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
+    // 24 hours: the time boxes switch off
+    var h24 = document.getElementById('is24h');
+    var times = [document.getElementById('openTime'), document.getElementById('closeTime')];
+    function syncHours() { if (canEdit) times.forEach(function (t) { t.disabled = h24.checked; }); }
+    h24.addEventListener('change', syncHours);
+    syncHours();
+
+    var map = L.map('pinMap').setView([startLat !== null ? startLat : 14.6760, startLng !== null ? startLng : 121.0437], startLat !== null ? 17 : 12);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=' + CARTO_API_KEY, {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd', maxZoom: 20
     }).addTo(map);
 
-    let marker = null;
-
-    function writeCoords(lat, lng) {
-        latInput.value = lat.toFixed(6);
-        lngInput.value = lng.toFixed(6);
-    }
-
+    var marker = null;
+    function writeCoords(lat, lng) { latInput.value = lat.toFixed(6); lngInput.value = lng.toFixed(6); }
     function setPin(lat, lng, zoom) {
         if (!marker) {
-            marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-            marker.on('dragend', function () {
-                const p = marker.getLatLng();
-                writeCoords(p.lat, p.lng);
-                status.textContent = 'Pin moved.';
-            });
-        } else {
-            marker.setLatLng([lat, lng]);
-        }
+            marker = L.marker([lat, lng], { draggable: canEdit }).addTo(map);
+            marker.on('dragend', function () { var p = marker.getLatLng(); writeCoords(p.lat, p.lng); status.textContent = 'Pin moved.'; });
+        } else { marker.setLatLng([lat, lng]); }
         writeCoords(lat, lng);
         if (zoom) map.setView([lat, lng], zoom);
     }
+    if (startLat !== null && startLng !== null) setPin(startLat, startLng);
+    if (!canEdit) return;
 
-    if (startLat !== null && startLng !== null) {
-        setPin(startLat, startLng);
-    }
-
-    map.on('click', function (e) {
-        setPin(e.latlng.lat, e.latlng.lng);
-        status.textContent = 'Pin placed.';
-    });
+    map.on('click', function (e) { setPin(e.latlng.lat, e.latlng.lng); status.textContent = 'Pin placed.'; });
 
     document.getElementById('findBtn').addEventListener('click', function () {
         status.textContent = 'Searching…';
-        const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q='
-                    + encodeURIComponent(addressText);
-        fetch(url, { headers: { 'Accept': 'application/json' } })
-            .then(r => r.json())
-            .then(results => {
-                if (!results.length) {
-                    status.textContent = 'Address not found. Click the map to place the pin yourself.';
-                    return;
-                }
+        fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ph&q=' + encodeURIComponent(addressText),
+              { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (results) {
+                if (!results.length) { status.textContent = 'Address not found. Click the map to place the pin yourself.'; return; }
                 setPin(parseFloat(results[0].lat), parseFloat(results[0].lon), 18);
                 status.textContent = 'Found. Drag the pin if it is not exactly right.';
             })
-            .catch(() => {
-                status.textContent = 'Search failed. Click the map to place the pin yourself.';
-            });
+            .catch(function () { status.textContent = 'Search failed. Click the map to place the pin yourself.'; });
     });
 
     document.getElementById('locBtnReg').addEventListener('click', function () {
-        if (!navigator.geolocation) {
-            status.textContent = 'This browser cannot share your location.';
-            return;
-        }
+        if (!navigator.geolocation) { status.textContent = 'This browser cannot share your location.'; return; }
         status.textContent = 'Getting location…';
         navigator.geolocation.getCurrentPosition(
-            function (position) {
-                setPin(position.coords.latitude, position.coords.longitude, 18);
-                status.textContent = 'Location set. Drag the pin to adjust.';
-            },
-            function (error) {
-                status.textContent = 'Could not get location: ' + error.message;
-            }
+            function (p) { setPin(p.coords.latitude, p.coords.longitude, 18); status.textContent = 'Location set. Drag the pin to adjust.'; },
+            function (err) { status.textContent = 'Could not get location: ' + err.message; }
         );
     });
 

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Admin workspace{% endblock %} — PharmaFind</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+    {% block head %}{% endblock %}
+</head>
+{#
+    Child templates set which sidebar item is highlighted, at the top level:
+        {% set active_nav = 'dashboard' %}      (dashboard | verification | reports | moderation | settings)
+
+    LOGO: change this path to the same image your finished admin login page uses.
+#}
+{% set logo_src = url_for('static', filename='img/pharmafind_logo.png') %}
+
+{% macro icon(name) %}
+    <svg class="pfa-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {% if name == 'dashboard' %}
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/>
+    {% elif name == 'verification' %}
+        <rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>
+    {% elif name == 'reports' %}
+        <path d="M5 21V4M5 4h11l-2 4 2 4H5"/>
+    {% elif name == 'moderation' %}
+        <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.2c2.6.3 4.5 2.2 4.5 5.3"/>
+    {% elif name == 'settings' %}
+        <circle cx="12" cy="12" r="3"/><path d="M12 2.5l1.6 2.3 2.8-.5.9 2.7 2.6 1.2-.7 2.8 1.8 2.1-1.8 2.1.7 2.8-2.6 1.2-.9 2.7-2.8-.5L12 21.5l-1.6-2.3-2.8.5-.9-2.7-2.6-1.2.7-2.8L2.9 11l1.8-2.1-.7-2.8 2.6-1.2.9-2.7 2.8.5z"/>
+    {% elif name == 'logout' %}
+        <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M16 8l4 4-4 4M20 12H9"/>
+    {% elif name == 'bell' %}
+        <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/>
+    {% elif name == 'user' %}
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3.2"/><path d="M5.8 18.5c1.4-2.6 3.6-3.8 6.2-3.8s4.8 1.2 6.2 3.8"/>
+    {% endif %}
+    </svg>
+{% endmacro %}
+
+<body class="pf pfa">
+    <header class="pfa-topbar">
+        <a class="pf-brand" href="{{ url_for('admin_dashboard') }}">
+            <img src="{{ logo_src }}" alt="">
+            <span>PharmaFind</span>
+        </a>
+
+        <div class="pfa-topbar-title">Admin workspace</div>
+
+        <div class="pfa-topbar-actions">
+            <button type="button" class="pfa-menu-btn" id="pfa-menu-btn" aria-expanded="false" aria-controls="pfa-sidebar" aria-label="Menu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <details class="pf-notif">
+                <summary class="pfa-bell" aria-label="Notifications: {{ admin_badge_count }} items need attention">
+                    {{ icon('bell') }}
+                    {% if admin_badge_count %}<span class="pfa-bell-count">{{ admin_badge_count if admin_badge_count < 100 else '99+' }}</span>{% endif %}
+                </summary>
+                <div class="pf-notif-menu">
+                    <div class="pf-notif-head">Needs attention</div>
+                    {% for a in admin_alerts %}
+                        <a class="pf-notif-item" href="{{ a.href }}">
+                            <span class="pf-notif-text"><strong>{{ a.label }}</strong><span>{{ a.detail }}</span></span>
+                            <span class="pf-notif-count">{{ a.count if a.count < 100 else '99+' }}</span>
+                        </a>
+                    {% else %}
+                        <div class="pf-notif-empty">You're all caught up.</div>
+                    {% endfor %}
+                </div>
+            </details>
+            <span class="pfa-topbar-divider" aria-hidden="true"></span>
+            <details class="pfa-user">
+                <summary>
+                    {{ icon('user') }}
+                    <span>Admin</span>
+                    <svg class="pfa-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z" fill="currentColor"/></svg>
+                </summary>
+                <div class="pfa-user-menu">
+                    <div class="pfa-user-name">{{ session.admin_username }}</div>
+                    <a href="{{ url_for('admin_account') }}">Account settings</a>
+                    <a href="{{ url_for('admin_logout') }}">Log out</a>
+                </div>
+            </details>
+        </div>
+    </header>
+
+    <div class="pfa-shell">
+        <aside class="pfa-sidebar" id="pfa-sidebar">
+            <div class="pfa-sidebar-head">
+                <div class="pfa-sidebar-kicker">Admin workspace</div>
+                <div class="pfa-sidebar-name">PharmaFind Admin</div>
+                <div class="pfa-sidebar-role">Administrator</div>
+                <span class="pfa-access-pill">Admin access</span>
+            </div>
+
+            <nav class="pfa-nav" aria-label="Admin">
+                {% for item in admin_nav %}
+                    <a class="pfa-nav-item{% if active_nav == item.key %} is-active{% endif %}"
+                       href="{{ item.href }}"{% if active_nav == item.key %} aria-current="page"{% endif %}>
+                        {{ icon(item.key) }}<span>{{ item.label }}</span>
+                    </a>
+                {% endfor %}
+
+                <hr class="pfa-nav-divider">
+
+                <a class="pfa-nav-item{% if active_nav == 'settings' %} is-active{% endif %}"
+                   href="{{ url_for('admin_account') }}"{% if active_nav == 'settings' %} aria-current="page"{% endif %}>
+                    {{ icon('settings') }}<span>Settings</span>
+                </a>
+                <a class="pfa-nav-item" href="{{ url_for('admin_logout') }}">
+                    {{ icon('logout') }}<span>Logout</span>
+                </a>
+            </nav>
+
+            <div class="pfa-sidebar-foot">
+                <a href="{{ url_for('privacy') }}">Terms &amp; Privacy</a>
+                <span aria-hidden="true">|</span>
+                <a href="{{ url_for('report_issue', page=request.path) }}">Report an Issue</a>
+                <span aria-hidden="true">|</span>
+                <a href="{{ url_for('help_page') }}">Help</a>
+            </div>
+        </aside>
+
+        <div class="pfa-main-col">
+            <main class="pfa-main">
+                {% with messages = get_flashed_messages() %}
+                    {% if messages %}
+                        <div class="pfa-flash-stack" role="status">
+                            {% for message in messages %}<p class="pfa-flash">{{ message }}</p>{% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                {% block content %}{% endblock %}
+            </main>
+
+            <footer class="pfa-footer">
+                <span>Platform-wide access. Manage pharmacy listings, staff requests, and system activity.</span>
+                <span>&copy; 2026 PharmaFind</span>
+            </footer>
+        </div>
+    </div>
+
+    {% include "_confirm_dialog.html" %}
+
+    <script>
+        // close the account / notification dropdowns when clicking elsewhere (or pressing Esc)
+        document.addEventListener('click', function (e) {
+            document.querySelectorAll('.pfa-user[open], .pf-notif[open]').forEach(function (d) {
+                if (!d.contains(e.target)) d.removeAttribute('open');
+            });
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') document.querySelectorAll('.pf-notif[open]').forEach(function (d) { d.removeAttribute('open'); });
+        });
+        // phone menu: the sidebar becomes a panel under the top bar
+        (function () {
+            var btn = document.getElementById('pfa-menu-btn'), side = document.getElementById('pfa-sidebar');
+            if (!btn || !side) return;
+            function setOpen(open) {
+                side.classList.toggle('is-open', open);
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            }
+            btn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(!side.classList.contains('is-open')); });
+            document.addEventListener('click', function (e) {
+                if (side.classList.contains('is-open') && !e.target.closest('#pfa-sidebar')) setOpen(false);
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && side.classList.contains('is-open')) { setOpen(false); btn.focus(); }
+            });
+            window.addEventListener('resize', function () { if (window.innerWidth > 1000) setOpen(false); });
+        })();
+    </script>
+    {% block scripts %}{% endblock %}
+    <script src="{{ url_for('static', filename='pwtoggle.js') }}"></script>
+</body>
+</html>

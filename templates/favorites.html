@@ -1,29 +1,115 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'favorites' %}
 
 {% block title %}Your favorites — PharmaFind{% endblock %}
 
 {% block content %}
-    <h1>Your favorites</h1>
+<div class="pf-container">
+    <h1 class="pf-h1">Your favorites</h1>
+    <p class="pf-lead">Keep track of the medicines you follow and your favorite pharmacies, all in one convenient place.</p>
 
-    {% if pharmacies %}
-        <p class="muted">{{ pharmacies|length }} pharmac{{ 'y' if pharmacies|length == 1 else 'ies' }} saved.</p>
+    <nav class="pf-tabs" aria-label="Favorites">
+        <a class="pf-tab {{ 'is-on' if tab == 'medicines' }}" href="{{ url_for('favorites', tab='medicines') }}">Medicines ({{ medicines|length }})</a>
+        <a class="pf-tab {{ 'is-on' if tab == 'pharmacies' }}" href="{{ url_for('favorites', tab='pharmacies') }}">Pharmacies ({{ pharmacies|length }})</a>
+    </nav>
 
-        <ul class="favorites-list">
-            {% for p in pharmacies %}
-            <li>
-                <a href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a>
-                <span class="muted">{{ p.address }}</span>
-                <form action="{{ url_for('toggle_favorite', pharmacy_id=p.pharmacy_id) }}" method="post" class="fav-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="fav-btn is-fav" aria-label="Remove {{ p.name }} from favorites">★</button>
-                </form>
-            </li>
+    {% if tab == 'medicines' %}
+        {% if medicines %}
+        <div class="pf-cardlist">
+            {% for s in medicines %}
+            {% set is_open = is_open_now(s.opening_time, s.closing_time) %}
+            <article class="pf-fav">
+                <h2 class="pf-fav-name"><a href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">{{ s.pharmacy_name }}</a></h2>
+                <p class="pf-fav-sub">{{ s.address }}</p>
+
+                <p class="pf-fav-meta">
+                    {% if s.is_verified %}✓ Verified pharmacy{% else %}Unverified pharmacy{% endif %}
+                    {% if is_open is not none %} · <span class="{{ 'ok' if is_open else 'bad' }}">{{ 'Open now' if is_open else 'Closed now' }}</span>{% endif %}
+                    {% if s.avg_rating %} · ★ {{ s.avg_rating }} ({{ s.review_count }} review{{ '' if s.review_count == 1 else 's' }}){% endif %}
+                </p>
+
+                <div class="pf-fav-row">
+                    <div class="pf-fav-med">
+                        <strong>
+                            {{ s.medicine_name }}{% if s.generic_name %} · {{ s.generic_name }}{% endif %}
+                            {% if s.is_prescription %}<span class="pf-rx">Rx</span>{% endif %}
+                        </strong>
+                        {% if s.price is none %}
+                            <p class="pf-fav-stock is-out">No longer listed at this pharmacy</p>
+                        {% elif s.stock_qty > 0 %}
+                            <p class="pf-fav-stock">In stock · {{ s.stock_qty }} reported</p>
+                        {% else %}
+                            <p class="pf-fav-stock is-out">Out of stock</p>
+                        {% endif %}
+                    </div>
+                    {% if s.price is not none %}
+                        <div class="pf-fav-price">₱{{ '%.2f'|format(s.price) }}</div>
+                    {% endif %}
+                </div>
+
+                {% if s.price is not none %}
+                    <p class="pf-fav-note">Updated {{ s.minutes_ago|ago }} · Verification does not guarantee inventory.</p>
+                {% endif %}
+
+                <div class="pf-fav-actions">
+                    <a class="pf-btn-blue" href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">View details</a>
+                    <form action="{{ url_for('toggle_follow', pharmacy_id=s.pharmacy_id, medicine_id=s.medicine_id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="pf-btn-red">Stop alerts</button>
+                    </form>
+                </div>
+            </article>
             {% endfor %}
-        </ul>
-    {% else %}
-        <div class="empty">
-            <p class="no-results">You haven't favorited any pharmacies yet.</p>
-            <p class="muted">Search for a medicine and tap the star on a listing to save it here.</p>
         </div>
+        {% else %}
+        <div class="pf-empty">
+            <h2>You're not following any medicines yet.</h2>
+            <p>Tap “Notify me” on a search result to get an email when it's back in stock or the price changes.</p>
+        </div>
+        {% endif %}
+
+    {% else %}
+        {% if pharmacies %}
+        <div class="pf-cardlist">
+            {% for p in pharmacies %}
+            {% set is_open = is_open_now(p.opening_time, p.closing_time) %}
+            <article class="pf-fav">
+                <form class="pf-heart" action="{{ url_for('toggle_favorite', pharmacy_id=p.pharmacy_id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" aria-label="Remove {{ p.name }} from favorites">
+                        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.7 5 6 5c2.1 0 3.6 1.2 4.5 2.6h3C14.4 6.2 15.9 5 18 5c3.3 0 5.1 3.4 3.6 6.8C19.5 16.4 12 21 12 21z"/></svg>
+                    </button>
+                </form>
+
+                <h2 class="pf-fav-name"><a href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a></h2>
+                <p class="pf-fav-sub">{{ p.address }}</p>
+
+                <p class="pf-fav-meta">
+                    {% if p.is_verified %}✓ Verified pharmacy{% else %}Unverified pharmacy{% endif %}
+                    {% if is_open is not none %} · <span class="{{ 'ok' if is_open else 'bad' }}">{{ 'Open now' if is_open else 'Closed now' }}</span>{% endif %}
+                    {% if p.avg_rating %} · ★ {{ p.avg_rating }} ({{ p.review_count }} review{{ '' if p.review_count == 1 else 's' }}){% endif %}
+                </p>
+
+                {% if p.contact_number %}
+                    <p class="pf-fav-note">Call {{ p.contact_number }} to confirm before you go.</p>
+                {% endif %}
+
+                <div class="pf-fav-actions">
+                    <a class="pf-btn-blue" href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">View details</a>
+                    <form action="{{ url_for('toggle_favorite', pharmacy_id=p.pharmacy_id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="pf-btn-red">Remove</button>
+                    </form>
+                </div>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="pf-empty">
+            <h2>You haven't favorited any pharmacies yet.</h2>
+            <p>Search for a medicine and tap the heart on a pharmacy to save it here.</p>
+        </div>
+        {% endif %}
     {% endif %}
+</div>
 {% endblock %}

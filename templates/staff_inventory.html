@@ -1,0 +1,259 @@
+{% extends "staff_base.html" %}
+{% set active_nav = 'inventory' %}
+
+{% block title %}Medicine inventory — {{ pharmacy_name }}{% endblock %}
+
+{% block content %}
+<header class="sw-head">
+    <h1>Medicine inventory</h1>
+    <p class="sw-sub">Monitor your medicine inventory, check stock availability, and edit your pricing.</p>
+</header>
+
+<div class="sw-note-row">
+    <div>
+        <p class="sw-note-title">Updates are visible to customers.</p>
+        <p class="sw-note">Saved stock or price changes update the listing timestamp. Updating a disputed medicine clears its dispute.</p>
+    </div>
+    <button type="button" class="sw-btn-grad" data-open="addDialog">+ Add medicine</button>
+</div>
+{% set tab = status if status in ('out', 'disputed') else 'all' %}
+{% set filtered = f.q or f.category or status %}
+{% from '_pager.html' import pager %}
+
+<section class="sw-card">
+    <h2>Your medicines</h2>
+
+    <nav class="sw-tabs is-spread" aria-label="Inventory views">
+        <a href="{{ url_for('staff_inventory', q=f.q or None, category=f.category or None) }}" class="{{ 'is-active' if tab == 'all' }}" {% if tab == 'all' %}aria-current="page"{% endif %}>All medicines ({{ counts.total }})</a>
+        <a href="{{ url_for('staff_inventory', status='out', q=f.q or None, category=f.category or None) }}" class="{{ 'is-active' if tab == 'out' }}" {% if tab == 'out' %}aria-current="page"{% endif %}>Out of stock ({{ counts.out }})</a>
+        <a href="{{ url_for('staff_inventory', status='disputed', q=f.q or None, category=f.category or None) }}" class="{{ 'is-active' if tab == 'disputed' }}" {% if tab == 'disputed' %}aria-current="page"{% endif %}>Disputed ({{ counts.disputed }})</a>
+    </nav>
+
+    <form method="get" class="sw-filters">
+        <label>Search inventory
+            <input class="sw-input" type="search" name="q" value="{{ f.q }}" placeholder="Search by name or generic name" autocomplete="off">
+        </label>
+        <select class="sw-select" name="category" aria-label="Category">
+            <option value="">Category: All</option>
+            <option value="otc" {{ 'selected' if f.category == 'otc' }}>Category: OTC</option>
+            <option value="rx" {{ 'selected' if f.category == 'rx' }}>Category: Rx</option>
+        </select>
+        <select class="sw-select" name="status" aria-label="Status">
+            <option value="">Status: All</option>
+            <option value="in" {{ 'selected' if status == 'in' }}>Status: In stock</option>
+            <option value="out" {{ 'selected' if status == 'out' }}>Status: Out of stock</option>
+            <option value="disputed" {{ 'selected' if status == 'disputed' }}>Status: Disputed</option>
+        </select>
+        <button type="submit" class="sw-btn-ghost"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Filter</button>
+    </form>
+
+    <table class="sw-table">
+        <thead>
+            <tr><th>Medicine / category</th><th>Stock</th><th>Price</th><th>Status</th><th>Updated</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+        {% for r in rows %}
+                <tr>
+                <td>
+                    <div class="sw-med-name">{{ r.name }}{% if r.strength %} {{ r.strength }}{% endif %}{% if r.is_prescription %} · Rx{% endif %}</div>
+                    <div class="sw-med-sub">{{ 'Prescription' if r.is_prescription else 'OTC' }}{% if r.dosage_form %} · {{ r.dosage_form }}{% endif %} · PF-{{ '%03d'|format(r.medicine_id) }}{% if r.generic_name %} · {{ r.generic_name }}{% endif %}</div>
+                </td>
+                <td class="num">{{ r.stock_qty }}</td>
+                <td class="num"><strong class="sw-fw-500">₱{{ '%.2f'|format(r.price) }}</strong></td>
+                <td><span class="sw-pill {{ {'Disputed':'is-amber','In stock':'is-green','Out of stock':'is-red'}[r.status] }}">{{ r.status }}</span></td>
+                <td>{{ r.last_updated|stamp }}</td>
+                <td class="actions">
+                    <button type="button" class="sw-linkbtn" data-edit
+                            data-action="{{ url_for('update_medicine_listing', pharmacy_id=pharmacy_id, medicine_id=r.medicine_id) }}"
+                            data-id="PF-{{ '%03d'|format(r.medicine_id) }}"
+                            data-name="{{ r.name }}" data-generic="{{ r.generic_name or '' }}" data-strength="{{ r.strength }}"
+                            data-form="{{ r.dosage_form }}" data-category="{{ 'rx' if r.is_prescription else 'otc' }}"
+                            data-stock="{{ r.stock_qty }}" data-price="{{ '%.2f'|format(r.price) }}"
+                            data-locked="{{ 1 if r.other_listings else 0 }}">Edit</button>
+                    <form action="{{ url_for('staff_inventory_remove', medicine_id=r.medicine_id) }}" method="post"
+                        data-confirm="Remove {{ r.name }} from inventory?"
+                        data-confirm-body="This removes the listing from your pharmacy's public inventory. Other medicine listings are unaffected."
+                        data-confirm-tone="danger" data-confirm-yes="Remove medicine" data-confirm-no="Keep medicine">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="sw-linkbtn is-red">Remove</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr>
+                <td colspan="6" class="sw-empty-cell">
+                    {% if filtered %}
+                        <p class="sw-empty-title">No medicines match these filters</p>
+                        <p class="sw-empty-text">Try another search or <a href="{{ url_for('staff_inventory') }}">clear filters</a>.</p>
+                    {% else %}
+                        <p class="sw-empty-title">Medicine inventory empty</p>
+                        <p class="sw-empty-text">Use “Add medicine” to list your first medicine.</p>
+                    {% endif %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="sw-pager">
+        <span>{% if total %}{{ range_start }}–{{ range_end }} of {{ total }} medicine{{ '' if total == 1 else 's' }}{% else %}0 medicines{% endif %}</span>
+        {{ pager(page, pages, page_links, prev_url, next_url) }}
+    </div>
+</section>
+
+{% macro field(name, label, placeholder='', hint='', list=None, unit=False) %}
+<div class="sw-fieldwrap" data-field="{{ name }}">
+    <label class="sw-field"><span>{{ label }}</span>
+        <input type="text" name="{{ name }}" placeholder="{{ placeholder }}" autocomplete="off"{% if list %} list="{{ list }}"{% endif %}>
+        {% if hint %}<small class="sw-fhint"{% if unit %} data-unit{% endif %}>{{ hint }}</small>{% endif %}
+    </label>
+    <small class="sw-err" data-err></small>
+</div>
+{% endmacro %}
+
+{% macro med_fields(mode) %}
+    {{ field('medicine_name', 'Brand/medicine name', 'Enter medicine name', list='medicineNames' if mode == 'add' else None) }}
+    {{ field('generic_name', 'Generic name', 'Enter generic name') }}
+    <div class="sw-grid2">
+        {{ field('strength', 'Strength', '0 mg') }}
+        <div class="sw-fieldwrap" data-field="dosage_form">
+            <label class="sw-field"><span>Dosage form</span>
+                <select name="dosage_form">
+                    <option value="" hidden>Not set</option>
+                    {% for f in dosage_forms %}<option value="{{ f }}"{% if f == 'Tablet' %} selected{% endif %}>{{ f }}</option>{% endfor %}
+                </select>
+            </label>
+            <small class="sw-err" data-err></small>
+        </div>
+    </div>
+    <div class="sw-fieldwrap" data-field="category">
+        <label class="sw-field"><span>Category</span>
+            <select name="category">
+                <option value="otc">OTC (Over-the-counter)</option>
+                <option value="rx">Prescription</option>
+            </select>
+        </label>
+        <small class="sw-err" data-err></small>
+    </div>
+    <div class="sw-grid2">
+        {{ field('stock_qty', 'Stock quantity', '1', 'Whole units') }}
+        {{ field('price', 'Unit price · PHP', '₱ 0.00', 'Per tablet', unit=True) }}
+    </div>
+    <div class="sw-fieldwrap">
+        <div class="sw-field is-locked"><span>Medicine ID</span>
+            {% if mode == 'add' %}<div class="sw-fstatic">Assigned on save (Ex: PF-001)</div>
+            {% else %}<div class="sw-fstatic" data-medid></div>{% endif %}
+        </div>
+    </div>
+{% endmacro %}
+
+<dialog id="addDialog" class="sw-meddialog" aria-labelledby="addTitle">
+    <h2 id="addTitle">Add a medicine</h2>
+    <form action="{{ url_for('staff_inventory_add') }}" method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ med_fields('add') }}
+        <p class="sw-hint">Type a name to see medicines already in the catalog. If the same name, strength and dosage form exists, it is linked and its details stay as they are.</p>
+        <div class="sw-dialog-actions">
+            <button type="button" class="sw-btn-ghost" data-close>Cancel</button>
+            <button type="submit" class="sw-btn">Add medicine</button>
+        </div>
+    </form>
+    <datalist id="medicineNames">
+        {% for m in unlisted_medicines %}<option value="{{ m.name }}">{% endfor %}
+    </datalist>
+</dialog>
+
+<dialog id="editDialog" class="sw-meddialog" aria-labelledby="editTitle">
+    <h2 id="editTitle">Edit medicine</h2>
+    <form method="post" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {{ med_fields('edit') }}
+        <p class="sw-hint" id="lockedNote" hidden>This medicine is also listed by other pharmacies, so only stock and price can be changed here.</p>
+        <div class="sw-dialog-actions">
+            <button type="button" class="sw-btn-ghost" data-close>Cancel</button>
+            <button type="submit" class="sw-btn">Save changes</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script type="application/json" id="pf-units">{{ dosage_units|tojson }}</script>
+<script type="application/json" id="pf-form-state">{{ form_state|tojson }}</script>
+<script>
+(function () {
+    var UNITS = JSON.parse(document.getElementById('pf-units').textContent);
+    var addDlg = document.getElementById('addDialog'), editDlg = document.getElementById('editDialog');
+    var FIELDS = ['medicine_name', 'generic_name', 'strength', 'dosage_form', 'category', 'stock_qty', 'price'];
+    var CATALOG = ['medicine_name', 'generic_name', 'strength', 'dosage_form', 'category'];
+
+    function el(dlg, name) { return dlg.querySelector('[name="' + name + '"]'); }
+    function setUnit(dlg) {
+        var u = dlg.querySelector('[data-unit]');
+        if (u) u.textContent = 'Per ' + (UNITS[el(dlg, 'dosage_form').value] || 'unit');
+    }
+    function clearErrors(dlg) {
+        dlg.querySelectorAll('.is-invalid').forEach(function (w) { w.classList.remove('is-invalid'); });
+        dlg.querySelectorAll('[data-err]').forEach(function (e) { e.textContent = ''; });
+    }
+    function showErrors(dlg, errors) {
+        Object.keys(errors || {}).forEach(function (k) {
+            var w = dlg.querySelector('[data-field="' + k + '"]');
+            if (!w) return;
+            w.classList.add('is-invalid');
+            w.querySelector('[data-err]').textContent = errors[k];
+        });
+    }
+    function fill(dlg, v) {
+        FIELDS.forEach(function (k) { if (v[k] !== undefined) el(dlg, k).value = v[k]; });
+        setUnit(dlg);
+    }
+    // catalog fields are locked when another pharmacy lists the same medicine
+    function lock(dlg, on) {
+        CATALOG.forEach(function (k) {
+            var f = el(dlg, k);
+            if (f.tagName === 'INPUT') f.readOnly = on; else f.disabled = on;
+            f.closest('.sw-field').classList.toggle('is-locked', on);
+        });
+        dlg.querySelector('#lockedNote').hidden = !on;
+    }
+
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-edit]');
+        if (!b) return;
+        var d = b.dataset;
+        clearErrors(editDlg);
+        editDlg.querySelector('form').action = d.action;
+        editDlg.querySelector('#editTitle').textContent = 'Edit ' + d.name + (d.strength ? ' ' + d.strength : '');
+        editDlg.querySelector('[data-medid]').textContent = d.id;
+        fill(editDlg, { medicine_name: d.name, generic_name: d.generic, strength: d.strength, dosage_form: d.form,
+                        category: d.category, stock_qty: d.stock, price: d.price });
+        lock(editDlg, d.locked === '1');
+        editDlg.showModal();
+    });
+    document.addEventListener('change', function (e) {
+        if (e.target.name === 'dosage_form') setUnit(e.target.closest('dialog'));
+    });
+    document.addEventListener('input', function (e) {
+        var w = e.target.closest('.sw-fieldwrap.is-invalid');
+        if (w) { w.classList.remove('is-invalid'); w.querySelector('[data-err]').textContent = ''; }
+    });
+    setUnit(addDlg);
+
+    // the server sent the form back with errors: reopen the right dialog
+    var st = JSON.parse(document.getElementById('pf-form-state').textContent);
+    if (st) {
+        var dlg = st.mode === 'edit' ? editDlg : addDlg;
+        if (st.mode === 'edit') {
+            dlg.querySelector('form').action = st.action;
+            dlg.querySelector('#editTitle').textContent = 'Edit ' + (st.title_name || 'medicine');
+            dlg.querySelector('[data-medid]').textContent = st.id;
+            lock(dlg, !!st.locked);
+        }
+        fill(dlg, st.values);
+        showErrors(dlg, st.errors);
+        dlg.showModal();
+    }
+})();
+</script>
+{% endblock %}

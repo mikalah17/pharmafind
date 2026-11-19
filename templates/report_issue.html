@@ -1,0 +1,75 @@
+{% extends "public_base.html" %}
+
+{% block title %}Report an issue — PharmaFind{% endblock %}
+
+{% block content %}
+<div class="pf-container">
+    <h1 class="pf-h1">Report an issue</h1>
+    <p class="pf-lead">Found something wrong or not working? Tell us here. Our team reads every report and replies to the email address you give us.</p>
+
+    <div class="pf-issue">
+        <section class="pfa-card">
+            <form method="post" action="{{ url_for('report_issue') }}" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <label class="pfa-field">
+                    <span>Your name</span>
+                    <input type="text" name="name" value="{{ form.name }}" maxlength="100" required autocomplete="name">
+                </label>
+
+                <label class="pfa-field">
+                    <span>Your email · we'll reply here</span>
+                    <input type="email" name="email" value="{{ form.email }}" maxlength="150" required autocomplete="email">
+                </label>
+
+                <label class="pfa-field">
+                    <span>What is this about?</span>
+                    <select name="category" required>
+                        <option value="" disabled {% if not form.category %}selected{% endif %}>Choose one</option>
+                        {% for c in categories %}
+                            <option value="{{ c }}" {% if form.category == c %}selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+
+                <label class="pfa-field">
+                    <span>Which page? · optional</span>
+                    <input type="text" name="page" value="{{ form.page }}" maxlength="200" placeholder="For example /pharmacy/12 or the page name">
+                </label>
+
+                <label class="pfa-field">
+                    <span>What happened?</span>
+                    <textarea name="message" id="issue-message" maxlength="{{ max_message }}" required placeholder="Tell us what happened and what you expected to see.">{{ form.message }}</textarea>
+                </label>
+                <p class="pf-hint pf-count"><span id="issue-count">0</span> / {{ max_message }}</p>
+
+                <label class="pfa-field">
+                    <span>Screenshot · optional (JPG, PNG or WEBP, up to 4 MB)</span>
+                    <input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp">
+                </label>
+
+                {# honeypot: hidden from people, bots fill it in #}
+                <div class="pf-hp" aria-hidden="true">
+                    <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+                </div>
+
+                <button type="submit" class="pfa-btn">Send report</button>
+                <p class="pf-hint">Please don't include passwords or personal health details. For medical advice, ask your pharmacist or doctor.</p>
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        var box = document.getElementById("issue-message");
+        var count = document.getElementById("issue-count");
+        if (!box || !count) return;
+        function update() { count.textContent = box.value.length; }
+        box.addEventListener("input", update);
+        update();
+    })();
+</script>
+{% endblock %}

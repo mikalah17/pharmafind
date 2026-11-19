@@ -1,0 +1,49 @@
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
+
+{% block title %}Check registration status — PharmaFind{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="sa-wrap">
+    <div class="sa-split">
+        <div class="sa-box">
+            <p class="sa-logo">PharmaFind</p>
+            <h1 class="sa-title">Check status</h1>
+
+            {% if result %}
+                <p class="sa-chip">{{ result.name }} · {{ 'Owner' if result.role == 'owner' else 'Staff' }}</p>
+                <ul class="sa-steps">
+                    {% for label, state, note in result.steps %}
+                        <li>
+                            <span class="sa-dot {{ state }}">{{ '✓' if state == 'done' else '!' if state == 'blocked' else '…' }}</span>
+                            <div><strong>{{ label }}</strong>{% if note %}<span>{{ note }}</span>{% endif %}</div>
+                        </li>
+                    {% endfor %}
+                </ul>
+                {% if result.ready %}
+                    <p class="sa-ready">Everything is in place. <a href="{{ url_for('staff_login') }}">Log in to your pharmacy workspace.</a></p>
+                {% endif %}
+            {% else %}
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label class="sa-label" for="email">Pharmacy account email</label>
+                    <input class="sa-input" id="email" type="email" name="email" required autofocus>
+                    <label class="sa-label" for="password">Password</label>
+                    <input class="sa-input" id="password" type="password" name="password" required>
+                    <button type="submit" class="sa-submit">Check status</button>
+                </form>
+            {% endif %}
+            <p class="sa-links"><a href="{{ url_for('staff_login') }}">Back to pharmacy log in</a></p>
+        </div>
+
+        <div class="sa-pitch">
+            <h2>Where is my <em>request?</em></h2>
+            <p>Sign in with the email and password you registered with to see which steps are done and which are still waiting. This page does not give workspace access.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,56 +1,118 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
 
 {% block title %}Staff sign up — PharmaFind{% endblock %}
 
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
+{% endblock %}
+
 {% block content %}
-    <div class="auth-card">
-        <h1>Staff sign up</h1>
-        <p class="muted form-hint">Join a pharmacy that is already on PharmaFind. Its owner has to approve your request, and a PharmaFind administrator has to verify your PRC license, before you can log in.</p>
-        <form method="post" enctype="multipart/form-data">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label>
-                Pharmacy
+{% set f = form or {} %}
+<div class="sa-wrap sa-narrow">
+    <header class="sa-head sa-tight">
+        <h1>Join your pharmacy team</h1>
+        <p>Your owner must approve your request, and a PharmaFind administrator verifies your PRC license, before you can log in.</p>
+    </header>
+
+    <form method="post" enctype="multipart/form-data" id="staffForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <section class="sa-panel">
+            <h2>Choose your pharmacy</h2>
+            <label class="sa-field"><span>Search pharmacy</span>
                 <select name="pharmacy_id" required>
-                    <option value="" disabled selected>Choose your pharmacy</option>
+                    <option value="" disabled {{ 'selected' if not f.get('pharmacy_id') }}>Choose your pharmacy</option>
                     {% for p in pharmacies %}
-                        <option value="{{ p.pharmacy_id }}">{{ p.name }}</option>
+                        <option value="{{ p.pharmacy_id }}" {{ 'selected' if f.get('pharmacy_id') == p.pharmacy_id|string }}>{{ p.name }}</option>
                     {% endfor %}
                 </select>
             </label>
-            <label>
-                Username
-                <input type="text" name="username" required autofocus>
+            <p class="sa-links sa-links-left">Is your pharmacy not listed? <a href="{{ url_for('pharmacy_register') }}">Register it</a></p>
+        </section>
+
+        <section class="sa-panel">
+            <h2>Staff information</h2>
+
+            <label class="sa-field"><span>Display name</span>
+                <input type="text" name="username" value="{{ f.get('username', '') }}" maxlength="50" required>
             </label>
-            <label>
-                Email
-                <input type="email" name="email" required>
+            <label class="sa-field"><span>Email address</span>
+                <input type="email" name="email" value="{{ f.get('email', '') }}" autocomplete="email" required>
             </label>
-            <label>
-                Password
-                <input type="password" name="password" required>
+            <div class="sa-field"><span>Create password</span>
+                <input type="password" name="password" id="pw1" minlength="8" autocomplete="new-password" required>
+                <small>At least 8 characters. Use the eye icon to show or hide.</small>
+                <button type="button" class="sa-eye" data-eye="pw1" aria-label="Show or hide password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+            </div>
+            <div class="sa-field"><span>Confirm password</span>
+                <input type="password" id="pw2" minlength="8" autocomplete="new-password" required>
+                <button type="button" class="sa-eye" data-eye="pw2" aria-label="Show or hide password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+            </div>
+            <p class="sa-error" id="pwError" role="alert">The two passwords don't match.</p>
+        </section>
+
+        <section class="sa-panel">
+            <h2>PRC license</h2>
+            <label class="sa-field"><span>Full name as shown on your PRC ID</span>
+                <input type="text" name="prc_full_name" value="{{ f.get('prc_full_name', '') }}" maxlength="150" autocomplete="name" placeholder="e.g. Maria Santos Dela Cruz" required>
+            </label>
+            <label class="sa-field"><span>PRC license number</span>
+                <input type="text" name="prc_license_number" value="{{ f.get('prc_license_number', '') }}" inputmode="numeric" maxlength="20" placeholder="e.g. 0012345" required>
             </label>
 
-            <hr class="form-divider">
+            <p class="sa-field sa-field-label"><span>ID Document</span></p>
+            <label class="sa-drop">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#2a9fd0" stroke-width="1.6" aria-hidden="true"><path d="M12 16V5M8 9l4-4 4 4M5 19h14"/></svg>
+                <strong>Choose file</strong>
+                <small>JPG, PNG or WEBP · a clear photo of your PRC license, under 5 MB</small>
+                <input type="file" name="prc_photo" id="idFile" accept="image/jpeg,image/png,image/webp" required>
+            </label>
+            <span class="sa-file" id="idName"></span>
 
-            <label>
-                Full name as shown on your PRC ID
-                <input type="text" name="prc_full_name" maxlength="150" autocomplete="name" placeholder="e.g. Maria Santos Dela Cruz" required>
-            </label>
-            <label>
-                PRC license number
-                <input type="text" name="prc_license_number" inputmode="numeric" maxlength="20" placeholder="e.g. 0012345" required>
-            </label>
-            <label>
-                Photo of your PRC license
-                <input type="file" name="prc_photo" accept="image/jpeg,image/png,image/webp" required>
-            </label>
-            <p class="muted form-hint">Used to confirm you are a licensed pharmacist. Upload a clear JPG, PNG, or WEBP photo under 5 MB. The photo is only seen by PharmaFind administrators. Your pharmacy owner can see your name and license number.</p>
-            <label class="checkbox-row">
-                <input type="checkbox" name="privacy_consent" value="1" required>
-                    I have read the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a> and agree to PharmaFind collecting and processing my details, including my PRC license, as described there.
-            </label>
-            <button type="submit" class="btn">Request access</button>
-        </form>
-        <p class="auth-switch">Already have an account? <a href="{{ url_for('staff_login') }}">Staff log in</a> · Is your pharmacy not listed? <a href="{{ url_for('pharmacy_register') }}">Register it</a></p>
-    </div>
+            <div class="sa-restricted">
+                <h3>Restricted document</h3>
+                <p>Your ID is private. Only PharmaFind administrators can see the photo, and your pharmacy owner can see your name and license number.</p>
+            </div>
+
+            <label class="sa-check"><input type="checkbox" required> I confirm that the information provided is accurate and that I am an employee of the registered pharmacy.</label>
+            <label class="sa-check"><input type="checkbox" name="privacy_consent" value="1" required>
+                <span>I have read and agree to the <a href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a>, including how my PRC license details are used.</span></label>
+
+            <button type="submit" class="sa-wide-submit">Submit staff access request</button>
+        </section>
+    </form>
+
+    <p class="sa-links sa-mt-24">Already have an account? <a href="{{ url_for('staff_login') }}">Staff log in</a></p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    document.querySelectorAll('[data-eye]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var i = document.getElementById(b.dataset.eye);
+            i.type = i.type === 'password' ? 'text' : 'password';
+        });
+    });
+    var file = document.getElementById('idFile'), name = document.getElementById('idName');
+    file.addEventListener('change', function () {
+        if (file.files.length) { name.textContent = file.files[0].name + ' · Attached'; name.classList.add('is-on'); }
+        else { name.classList.remove('is-on'); }
+    });
+    var pw1 = document.getElementById('pw1'), pw2 = document.getElementById('pw2'), err = document.getElementById('pwError');
+    document.getElementById('staffForm').addEventListener('submit', function (e) {
+        if (pw1.value !== pw2.value) {
+            e.preventDefault();
+            err.classList.add('is-on');
+            pw2.focus();
+        }
+    });
+})();
+</script>
 {% endblock %}

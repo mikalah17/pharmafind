@@ -1,0 +1,297 @@
+{% extends "admin_base.html" %}
+{% set active_nav = 'moderation' %}
+
+{% block title %}Moderation{% endblock %}
+
+{% block content %}
+    {% set pill = {'pending': 'is-pending', 'in_review': 'is-pending',
+                   'resolved': 'is-verified', 'dismissed': 'is-admin'} %}
+
+    <h1 class="pfa-page-title">Moderation</h1>
+    <p class="pfa-page-sub">Review reports, resolve disputes and monitor patterns across pharmacies.</p>
+
+    <div class="pfa-stats">
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Open reports</div>
+            <div class="pfa-stat-num">{{ open_counts.total }}</div>
+            <span class="pfa-stat-link">{{ open_counts.reviews }} reviews · {{ open_counts.listings }} listing reports</span>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Disputed listings</div>
+            <div class="pfa-stat-num">{{ disputed|length }}</div>
+            <span class="pfa-stat-link">{{ dispute_min }}+ customer flags each</span>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Often-wrong pharmacies</div>
+            <div class="pfa-stat-num">{{ flagged|length }}</div>
+            <span class="pfa-stat-link">Last {{ flag_days }} days</span>
+        </div>
+    </div>
+
+    <nav class="pfa-v-tabs pfa-m-tabs">
+        <a href="{{ url_for('admin_moderation', tab='queue') }}" class="{{ 'is-on' if tab == 'queue' }}">Reports queue ({{ open_counts.total }})</a>
+        <a href="{{ url_for('admin_moderation', tab='disputed') }}" class="{{ 'is-on' if tab == 'disputed' }}">Disputed listings ({{ disputed|length }})</a>
+        <a href="{{ url_for('admin_moderation', tab='activity') }}" class="{{ 'is-on' if tab == 'activity' }}">Activity monitor</a>
+        <a href="{{ url_for('admin_moderation', tab='removed') }}" class="{{ 'is-on' if tab == 'removed' }}">Removed</a>
+    </nav>
+
+    {# ================= REPORTS QUEUE ================= #}
+    {% if tab == 'queue' %}
+    <div class="pfa-m-grid">
+
+        <div>
+            <section class="pfa-panel" aria-labelledby="rq-title">
+                <h2 class="pfa-panel-title" id="rq-title">Review reports</h2>
+                {% if rows %}
+                    <div class="pfa-table-wrap">
+                        <table class="pfa-table pfa-r-table">
+                            <thead><tr><th>Reported content</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+                            <tbody>
+                                {% for r in rows %}
+                                <tr class="{{ 'pfa-m-row-sel' if r.report_id == selected_id }}">
+                                    <td>
+                                        <a href="{{ url_for('admin_moderation', report=r.report_id) }}">
+                                            <span class="pfa-strong">{{ r.kind }} · {{ r.pharmacy_name or 'Removed pharmacy' }}</span><br>
+                                            <span class="pfa-strong">Reported by {{ r.by }} · {{ r.when }}</span>
+                                        </a>
+                                    </td>
+                                    <td>{{ r.reason }}</td>
+                                    <td>{{ r.status_label }}</td>
+                                    <td>
+                                        <form method="post" action="{{ url_for('admin_report_open', report_id=r.report_id) }}">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="pfa-link-btn">{{ 'Review' if r.status == 'pending' else 'Open' }}</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="pfa-footnote">
+                        1–{{ rows|length }} of {{ open_counts.total }} reports &nbsp;·&nbsp; Pending &rarr; In review &rarr; Actioned or Dismissed
+                        &nbsp;·&nbsp; <a class="pfa-link" href="{{ url_for('admin_reports') }}">View all &rarr;</a>
+                    </p>
+                {% else %}
+                    <p class="pfa-empty">No open reports. Nice.</p>
+                {% endif %}
+            </section>
+
+            <section class="pfa-panel" aria-labelledby="fw-title">
+                <h2 class="pfa-panel-title" id="fw-title">Pharmacies flagged often wrong</h2>
+                <div class="pfa-notice" role="note">
+                    <div>
+                        <strong>Reliability threshold</strong>
+                        <p>Flag when there are {{ flag_min_answers }}+ availability answers in {{ flag_days }} days AND at least {{ flag_pct }}% are marked wrong. This is a review signal, not a ban.</p>
+                    </div>
+                </div>
+                {% if flagged %}
+                    <div class="pfa-table-wrap">
+                        <table class="pfa-table">
+                            <thead><tr><th>Pharmacy</th><th>{{ flag_days }}-day answers</th><th>Wrong</th></tr></thead>
+                            <tbody>
+                                {% for f in flagged %}
+                                <tr>
+                                    <td class="pfa-strong"><a class="pfa-link" href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">{{ f.name }}</a></td>
+                                    <td>{{ f.total }}</td>
+                                    <td>{{ f.wrong }} / {{ f.total }} · {{ '%.1f'|format(f.rate * 100) }}%</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="pfa-empty">No pharmacies are over the threshold right now.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <aside class="pfa-panel pfa-m-detail" aria-label="Selected report">
+            {% if detail %}
+                {% set t = detail.target %}
+                <span class="pfa-v-pill {{ pill[detail.status] }}">Selected report · {{ detail.status_label }}</span>
+                <h2 class="pfa-m-title">{{ detail.kind }} report: {{ detail.reason }}</h2>
+                <p class="pfa-m-meta">
+                    {% if t %}{{ t.pharmacy_name }}{% else %}Removed{% endif %}
+                    {% if detail.target_type == 'review' and t %} · Review posted {{ t.created_at.strftime('%b %d') }}{% endif %}
+                    · Reported {{ detail.created_at.strftime('%b %d') }} by {{ detail.by }}
+                    <br>{{ detail.ref }}
+                </p>
+
+                {% if not t %}
+                    <p class="pfa-empty">This {{ detail.kind|lower }} no longer exists.</p>
+                {% elif detail.target_type == 'review' %}
+                    <div class="pfa-m-quote">
+                        <strong>Reviewer: {{ t.author }} · <span class="pfa-m-stars">{{ '★' * t.rating }}{{ '☆' * (5 - t.rating) }}</span></strong>
+                        <p>{% if t.comment %}&ldquo;{{ t.comment }}&rdquo;{% else %}<em>No written comment.</em>{% endif %}</p>
+                    </div>
+                    {% if t.is_deleted %}<p class="pfa-m-meta">This review is already removed.</p>{% endif %}
+                {% else %}
+                    <div class="pfa-m-quote">
+                        <strong>{{ t.pharmacy_name }} · {{ 'Verified' if t.is_verified else 'Unverified' }}</strong>
+                        <p>{{ t.address }}</p>
+                        <a class="pfa-link" href="{{ url_for('pharmacy_detail', pharmacy_id=t.pharmacy_id) }}" target="_blank" rel="noopener">View public page &nearr;</a>
+                    </div>
+                    {% if t.is_deleted %}<p class="pfa-m-meta">This pharmacy is already removed.</p>{% endif %}
+                {% endif %}
+
+                <p class="pfa-m-meta">
+                    Report reason: <strong>{{ detail.reason }}</strong>
+                    {% if detail.comment %}<br>&ldquo;{{ detail.comment }}&rdquo;{% endif %}
+                </p>
+
+                {% if detail.is_open %}
+                    <form class="pfa-v-actions" method="post" action="{{ url_for('admin_report_resolve', report_id=detail.report_id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label class="pfa-field">
+                            <span>Moderation note</span>
+                            <textarea name="note" rows="3" maxlength="500">Removed after report: {{ detail.reason }}.</textarea>
+                        </label>
+                        <div class="pfa-v-buttons">
+                            <button type="submit" name="action" value="dismiss" class="pfa-btn pfa-btn-ghost">Dismiss</button>
+                            {% if detail.target_type == 'pharmacy' %}
+                                <button type="submit" name="action" value="resolve" class="pfa-btn pfa-btn-ghost">Mark actioned</button>
+                            {% endif %}
+                            {% if t and not t.is_deleted %}
+                                <button type="submit" name="action" value="remove" class="pfa-btn"
+                                        data-confirm="Remove this {{ detail.kind|lower if detail.target_type == 'review' else 'pharmacy' }} and notify the reporters?"
+                                        data-confirm-yes="Remove &amp; notify" data-confirm-tone="danger">
+                                    Remove {{ 'review' if detail.target_type == 'review' else 'pharmacy' }} &amp; notify
+                                </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                {% elif detail.moderation_note %}
+                    <p class="pfa-m-meta"><strong>Moderation note:</strong> {{ detail.moderation_note }}</p>
+                {% endif %}
+            {% else %}
+                <p class="pfa-empty">Select a report to review it.</p>
+            {% endif %}
+        </aside>
+
+    </div>
+
+    {# ================= DISPUTED LISTINGS ================= #}
+    {% elif tab == 'disputed' %}
+    <section class="pfa-panel">
+        <h2 class="pfa-panel-title">Disputed listings</h2>
+        <div class="pfa-notice" role="note">
+            <div>
+                <strong>Customers disagree with the listed stock</strong>
+                <p>Answers from the last {{ confirm_days }} days, given after the listing was last updated. Updating a listing clears the flag.</p>
+            </div>
+        </div>
+        {% if disputed %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table">
+                    <thead><tr><th>Pharmacy</th><th>Medicine</th><th>Listed as</th><th>Customer flags</th><th>Listing updated</th></tr></thead>
+                    <tbody>
+                        {% for d in disputed %}
+                        <tr>
+                            <td class="pfa-strong"><a class="pfa-link" href="{{ url_for('pharmacy_detail', pharmacy_id=d.pharmacy_id) }}">{{ d.pharmacy_name }}</a></td>
+                            <td>{{ d.medicine_name }}</td>
+                            <td>{{ 'In stock' if d.stock_qty > 0 else 'Out of stock' }}</td>
+                            <td>{{ d.mismatches|int }} of {{ d.answers }} disagree</td>
+                            <td>{{ d.minutes_ago|ago }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No disputed listings right now.</p>
+        {% endif %}
+    </section>
+
+    {# ================= ACTIVITY MONITOR ================= #}
+    {% else %}
+    <section class="pfa-panel">
+        <h2 class="pfa-panel-title">Recent activity</h2>
+        {% if activity %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table">
+                    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Pharmacy</th><th>Detail</th></tr></thead>
+                    <tbody>
+                        {% for a in activity %}
+                        <tr>
+                            <td>{{ a.created_at.strftime('%b %d, %I:%M %p') }}</td>
+                            <td>{{ a.actor_name or 'System' }} <span class="pfa-muted">({{ a.actor_type }})</span></td>
+                            <td class="pfa-strong">{{ a.action|replace('_', ' ')|capitalize }}</td>
+                            <td>{{ a.pharmacy_name or '—' }}</td>
+                            <td class="pfa-muted">{{ a.detail or '' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+                {# ================= REMOVED ================= #}
+    {% elif tab == 'removed' %}
+    {% set back = url_for('admin_moderation', tab='removed') %}
+    <section class="pfa-panel">
+        <h2 class="pfa-panel-title">Removed pharmacies</h2>
+        {% if removed_pharmacies %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table">
+                    <thead><tr><th>Pharmacy</th><th>Address</th><th>Action</th></tr></thead>
+                    <tbody>
+                        {% for p in removed_pharmacies %}
+                        <tr>
+                            <td class="pfa-strong">{{ p.name }}</td>
+                            <td>{{ p.address }}</td>
+                            <td>
+                                <form method="post" action="{{ url_for('admin_restore_pharmacy', pharmacy_id=p.pharmacy_id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ back }}">
+                                    <button type="submit" class="pfa-btn pfa-btn-sm pfa-btn-ghost">Restore</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No removed pharmacies.</p>
+        {% endif %}
+    </section>
+
+    <section class="pfa-panel">
+        <h2 class="pfa-panel-title">Removed reviews</h2>
+        {% if removed_reviews %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table">
+                    <thead><tr><th>Review</th><th>Pharmacy</th><th>Posted</th><th>Action</th></tr></thead>
+                    <tbody>
+                        {% for rv in removed_reviews %}
+                        <tr>
+                            <td>
+                                <span class="pfa-strong">{{ rv.author }} · <span class="pfa-m-stars">{{ '★' * rv.rating }}{{ '☆' * (5 - rv.rating) }}</span></span><br>
+                                <span class="pfa-muted">{{ (rv.comment or 'No written comment.')|truncate(90) }}</span>
+                            </td>
+                            <td>{{ rv.pharmacy_name }}</td>
+                            <td>{{ rv.created_at.strftime('%b %d') }}</td>
+                            <td>
+                                <form method="post" action="{{ url_for('admin_restore_review', review_id=rv.review_id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ back }}">
+                                    <button type="submit" class="pfa-btn pfa-btn-sm pfa-btn-ghost">Restore</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No removed reviews.</p>
+        {% endif %}
+    </section>
+    
+        {% else %}
+            <p class="pfa-empty">No activity yet.</p>
+        {% endif %}
+        <p class="pfa-footnote"><a class="pfa-link" href="{{ url_for('admin_activity') }}">Open the full activity log with search and filters &rarr;</a></p>
+    </section>
+    {% endif %}
+{% endblock %}

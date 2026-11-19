@@ -1,0 +1,13 @@
+{% macro pager(page, pages, links, prev_url, next_url) %}
+{% if pages > 1 %}
+<nav class="pf-pager" aria-label="Pagination">
+    {% if prev_url %}<a href="{{ prev_url }}" aria-label="Previous page">←</a>{% else %}<span class="is-off" aria-hidden="true">←</span>{% endif %}
+    {% for n, u in links %}
+        {% if n is none %}<span class="pf-pager-gap" aria-hidden="true">…</span>
+        {% elif n == page %}<span aria-current="page">{{ n }}</span>
+        {% else %}<a href="{{ u }}" aria-label="Page {{ n }}">{{ n }}</a>{% endif %}
+    {% endfor %}
+    {% if next_url %}<a href="{{ next_url }}" aria-label="Next page">→</a>{% else %}<span class="is-off" aria-hidden="true">→</span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

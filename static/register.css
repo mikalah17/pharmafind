@@ -1,0 +1,129 @@
+/* ============================================================
+   PharmaFind — register.css
+   The pharmacy registration page (pharmacy_register.html), matching the Figma.
+   Loaded from {% block head %} on top of public_base.html.
+   ============================================================ */
+
+.pr-wrap { width: 100%; max-width: 1248px; margin: 0 auto; padding: 56px 24px 90px; }
+
+.pr-head { text-align: center; }
+.pr-head h1 { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; color: #3a9bd0; }
+.pr-head p { margin: 12px 0 0; font-size: 15px; color: var(--pf-ink-2); }
+
+/* "Before you begin" */
+.pr-banner {
+    margin: 44px auto 40px; padding: 22px 32px 26px;
+    border-radius: 14px;
+    background: linear-gradient(100deg, #a8c9ec 0%, #b8dfee 55%, #c2ebee 100%);
+}
+.pr-banner h2 { margin: 0 0 10px; font-size: 15px; font-weight: 400; color: #2d7fd0; }
+.pr-banner ol { margin: 0; padding-left: 22px; font-size: 14px; line-height: 1.7; color: var(--pf-ink); }
+
+/* stacked white cards */
+.pr-form { display: flex; flex-direction: column; align-items: center; gap: 28px; }
+.pr-card {
+    width: 100%; max-width: 840px; padding: 40px 40px 42px;
+    border-radius: 14px; background: #fff;
+    box-shadow: 0 6px 22px rgba(20, 48, 77, .13);
+}
+.pr-card-title {
+    display: inline-block; margin: 0 0 4px;
+    font-size: 20px; font-weight: 600; line-height: 1.3;
+    background: linear-gradient(90deg, #1f6fc4, #4ab6d8);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* floating-label fields */
+.pr-field {
+    display: block; position: relative; margin-top: 18px; padding: 15px 20px 16px;
+    border: 1px solid #e2eaf0; border-radius: 8px; background: #fff;
+    box-shadow: 0 1px 3px rgba(20, 48, 77, .06);
+    transition: border-color .15s, box-shadow .15s;
+}
+.pr-field:focus-within { border-color: var(--pf-teal); }
+.pr-field > span { display: block; font-size: 13.5px; color: #2d7fd0; }
+.pr-field input, .pr-field textarea {
+    display: block; width: 100%; margin-top: 6px; padding: 0;
+    border: 0; outline: 0; background: none;
+    font-family: var(--pf-font-body); font-size: 14px; color: #4a5b6e;
+}
+.pr-field textarea { min-height: 74px; resize: vertical; line-height: 1.5; }
+.pr-field input::placeholder, .pr-field textarea::placeholder { color: #98a7b4; }
+.pr-field small { display: block; margin-top: 8px; font-size: 11.5px; color: var(--pf-ink-2); }
+.pr-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+
+.pr-field.has-eye input { padding-right: 46px; }
+.pr-eye {
+    position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+    padding: 4px; border: 0; background: none; color: #7a8a98; cursor: pointer; line-height: 0;
+}
+.pr-eye svg { width: 24px; height: 24px; }
+.pr-eye:hover { color: var(--pf-blue); }
+
+/* document uploads */
+.pr-sublabel { margin: 24px 0 8px; font-size: 13.5px; color: #2d7fd0; }
+.pr-sublabel.is-first { margin-top: 10px; }
+.pr-drop {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; min-height: 122px; padding: 20px; text-align: center; cursor: pointer;
+    border: 1.5px dashed #bcd4ea; border-radius: 8px; background: #f3f8fd;
+    transition: background .15s, border-color .15s;
+}
+.pr-drop:hover, .pr-drop:focus-within { background: #eaf3fb; border-color: var(--pf-teal); }
+.pr-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.pr-drop svg { width: 22px; height: 22px; margin-bottom: 4px; color: var(--pf-blue); }
+.pr-drop strong { font-size: 14px; font-weight: 500; color: var(--pf-navy); }
+.pr-drop small { font-size: 12px; color: var(--pf-ink-2); }
+.pr-chip {
+    display: inline-block; margin: 12px 0 0; padding: 4px 12px; border-radius: 6px;
+    background: #e3f5ec; color: #1b7a4b; font-size: 12px; font-weight: 500;
+}
+.pr-chip[hidden] { display: none; }
+
+/* map */
+.pr-map {
+    isolation: isolate; height: 330px; margin-top: 18px; overflow: hidden;
+    border-radius: 14px; box-shadow: 0 6px 20px rgba(20, 48, 77, .2);
+}
+.pr-hint { margin: 14px 0 0; font-size: 12.5px; color: var(--pf-ink-2); }
+.pr-maprow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; }
+.pr-mapstatus { font-size: 13px; color: var(--pf-ink-2); }
+.pr-linkbtn { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--pf-blue); text-decoration: underline; cursor: pointer; }
+
+.pr-btn {
+    padding: 12px 22px; border: 0; border-radius: 6px;
+    background: var(--pf-blue); color: #fff;
+    font-family: var(--pf-font-display); font-size: 14px; font-weight: 500; cursor: pointer;
+    transition: filter .15s;
+}
+.pr-btn:hover { filter: brightness(1.08); }
+.pr-btn.is-done { background: #1b8a6a; }
+
+/* checkboxes */
+.pr-checks { margin-top: 24px; }
+.pr-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; font-size: 13px; line-height: 1.5; color: var(--pf-blue); cursor: pointer; }
+.pr-check input { width: 17px; height: 17px; margin-top: 2px; flex: none; accent-color: var(--pf-blue); }
+.pf .pr-check a { font-weight: 700; color: var(--pf-blue); text-decoration: none; }
+.pf .pr-check a:hover { text-decoration: underline; }
+
+/* review before submitting */
+.pr-summary { margin: 16px 0 0; font-size: 14px; color: var(--pf-ink); }
+.pr-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; margin-top: 24px; font-size: 14px; color: var(--pf-ink); }
+.pr-status .ok { color: #1b8a8f; }
+.pr-status .missing { color: #b26a00; }
+.pr-next { margin: 30px 0 6px; font-size: 14px; font-weight: 500; color: #2d7fd0; }
+.pr-next-text { margin: 0 0 24px; font-size: 14px; line-height: 1.65; color: var(--pf-ink); }
+
+.pr-switch { max-width: 840px; margin: 22px auto 0; text-align: center; font-size: 14px; color: var(--pf-ink-2); }
+.pf .pr-switch a { color: var(--pf-blue); font-weight: 500; }
+.pf .pr-switch a:hover { text-decoration: underline; }
+
+@media (max-width: 700px) {
+    .pr-wrap { padding: 36px 16px 60px; }
+    .pr-head h1 { font-size: 26px; }
+    .pr-banner { padding: 18px 20px 22px; margin: 30px 0 28px; }
+    .pr-card { padding: 28px 20px 30px; }
+    .pr-row { grid-template-columns: minmax(0, 1fr); }
+    .pr-map { height: 270px; }
+    .pr-status { flex-direction: column; }
+}

@@ -1,0 +1,51 @@
+{# Styled confirm dialog, shared by admin_base.html and public_base.html.
+   Any <form data-confirm="Question?"> gets it. A submit <button data-confirm="..."> works too (it wins over the form's).
+   Optional on the form or button: data-confirm-body, data-confirm-yes, data-confirm-no, data-confirm-tone="danger". #}
+<dialog id="pf-confirm" class="pfc" aria-labelledby="pf-confirm-title" aria-describedby="pf-confirm-body">
+    <form method="dialog">
+        <h2 id="pf-confirm-title"></h2>
+        <p id="pf-confirm-body"></p>
+        <div class="pfc-actions">
+            <button type="submit" value="no" id="pf-confirm-no" class="pfc-btn pfc-btn-ghost">Cancel</button>
+            <button type="submit" value="yes" id="pf-confirm-yes" class="pfc-btn pfc-btn-primary">Confirm</button>
+        </div>
+    </form>
+</dialog>
+<script>
+(function () {
+    var dlg = document.getElementById('pf-confirm');
+    if (!dlg) return;
+    var title = dlg.querySelector('#pf-confirm-title'), body = dlg.querySelector('#pf-confirm-body'),
+        yes = dlg.querySelector('#pf-confirm-yes'), no = dlg.querySelector('#pf-confirm-no'), pending = null;
+    function go(p) {
+        p.form.dataset.confirmed = '1';
+        if (p.form.requestSubmit) p.form.requestSubmit(p.submitter); else p.form.submit();
+    }
+    document.addEventListener('submit', function (e) {
+        var f = e.target, sub = e.submitter || null;
+        var src = (sub && sub.hasAttribute('data-confirm')) ? sub : f;
+        var msg = src.getAttribute('data-confirm');
+        if (!msg || f.dataset.confirmed) return;
+        e.preventDefault();
+        var p = { form: f, submitter: sub };
+        if (!dlg.showModal) { if (window.confirm(msg)) go(p); return; }
+        var danger = src.getAttribute('data-confirm-tone') === 'danger';
+        pending = p;
+        title.textContent = msg;
+        body.textContent = src.getAttribute('data-confirm-body') || '';
+        body.hidden = !body.textContent;
+        yes.textContent = src.getAttribute('data-confirm-yes') || 'Confirm';
+        no.textContent = src.getAttribute('data-confirm-no') || 'Cancel';
+        yes.classList.toggle('is-danger', danger);
+        dlg.classList.toggle('is-danger', danger);
+        dlg.showModal();
+        (danger ? no : yes).focus();       // destructive actions start on the safe button
+    });
+    dlg.addEventListener('close', function () {
+        var p = pending; pending = null;
+        if (p && dlg.returnValue === 'yes') go(p);
+        dlg.returnValue = '';
+    });
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close('no'); });
+})();
+</script>

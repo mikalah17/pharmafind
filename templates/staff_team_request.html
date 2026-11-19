@@ -1,0 +1,79 @@
+{% extends "staff_base.html" %}
+{% set active_nav = 'team' %}
+
+{% block title %}{{ m.username }} — Staff request{% endblock %}
+
+{% block content %}
+<div class="sw-head">
+    <h1>Staff requests</h1>
+    <p class="sw-sub">Review the access requests and manage who can update {{ pharmacy.name }}.</p>
+</div>
+
+<div class="sw-req-notice">
+    <p class="sw-note-title">Owner-only view</p>
+    <p class="sw-note">Only an authorized owner of this pharmacy can view private ID details or decide its staff requests.</p>
+</div>
+
+<section class="sw-card sw-req-card">
+    <h2 class="is-big">{{ m.username }} · Request detail</h2>
+
+    <p class="sw-mt-14">
+        {% if m.state == 'pending' %}<span class="sw-pill is-amber">Pending</span>
+        {% elif m.state == 'approved' %}<span class="sw-pill is-green">Approved</span>
+        {% elif m.state == 'revoked' %}<span class="sw-pill is-red">Revoked</span>
+        {% else %}<span class="sw-pill is-red">Rejected</span>{% endif %}
+    </p>
+
+    <p class="sw-req-detail-meta">
+        Submitted {{ m.requested_label }} · {{ pharmacy.name }}{% if m.email %} · {{ m.email }}{% endif %}
+    </p>
+
+    {% if m.decision_reason and m.state in ('rejected', 'revoked') %}
+        <p class="sw-req-detail-meta">Reason given: {{ m.decision_reason }}</p>
+    {% endif %}
+
+    <p class="sw-req-doc-title">Restricted ID details</p>
+    <p class="sw-req-doc-text">Only this pharmacy’s authorized owner can view these details. The ID photo itself is checked by PharmaFind administrators only.</p>
+
+    <div class="sw-req-doc">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/>
+            <path d="M14 3l5 5v3"/>
+            <path d="M14 3v5h5"/>
+            <rect x="14" y="15" width="7" height="6" rx="1"/>
+            <path d="M15.5 15v-1.5a2 2 0 0 1 4 0V15"/>
+        </svg>
+        <div class="sw-req-doc-lines">
+            {% if m.prc_license_number %}
+                <strong>PRC license · {{ m.prc_license_number }}</strong>
+                {% if m.prc_full_name %}<span>Name on ID: {{ m.prc_full_name }}</span>{% endif %}
+                <span>{{ 'Verified by PharmaFind' if m.prc_verified_at else 'Not yet verified by PharmaFind. This person can’t log in until it is.' }}</span>
+            {% else %}
+                <strong>No ID details on file</strong>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="sw-req-buttons">
+        {% if m.state == 'pending' %}
+            <button type="button" class="sw-btn"
+                    data-team-action="approve" data-name="{{ m.username }}"
+                    data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}">Approve request</button>
+            <button type="button" class="sw-btn-soft sw-btn-pink"
+                    data-team-action="reject" data-name="{{ m.username }}"
+                    data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='reject') }}">Reject</button>
+        {% elif m.state == 'approved' %}
+            <button type="button" class="sw-btn-soft sw-btn-pink"
+                    data-team-action="revoke" data-name="{{ m.username }}"
+                    data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='revoke') }}">Revoke access</button>
+        {% else %}
+            <button type="button" class="sw-btn"
+                    data-team-action="approve" data-name="{{ m.username }}"
+                    data-url="{{ url_for('staff_team_action', user_id=m.user_id, action='approve') }}">Approve again</button>
+        {% endif %}
+        <a class="sw-btn-soft" href="{{ url_for('staff_team') }}">Go back</a>
+    </div>
+</section>
+
+{% include "_team_shared.html" %}
+{% endblock %}

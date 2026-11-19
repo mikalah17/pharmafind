@@ -1,0 +1,92 @@
+/* ============================================================
+   PharmaFind — staff_forms.css
+   Shared form styles for the owner / staff pages (pharmacy_register,
+   staff_register, staff_login, staff_pharmacy_edit ...).
+   Uses the same tokens as index.css (--pf-blue, --pf-navy, --pf-gradient ...).
+   Load it from {% block head %} after the Leaflet stylesheet.
+   ============================================================ */
+
+.sf-wrap { width: 100%; max-width: 860px; margin: 0 auto; padding: 56px 24px 80px; }
+
+.sf-head { margin-bottom: 30px; text-align: center; }
+.sf-head h1 {
+    margin: 0;
+    font-size: 40px; font-weight: 600; line-height: 1.15; letter-spacing: .02em;
+    background: var(--pf-gradient);
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent;
+}
+.sf-head p { max-width: 58ch; margin: 12px auto 0; font-size: 16px; line-height: 1.5; color: var(--pf-ink-2); }
+
+.sf-card {
+    padding: 36px 40px 40px;
+    border-radius: 28px; background: #fff;
+    box-shadow: 0 10px 34px rgba(20, 48, 77, .12);
+}
+
+/* sections inside one card */
+.sf-section { margin: 0; font-size: 20px; font-weight: 500; color: var(--pf-blue); }
+.sf-section ~ .sf-section { margin-top: 38px; padding-top: 30px; border-top: 1px solid #dbe6ee; }
+.sf-lead { margin: 6px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--pf-ink-2); }
+
+/* fields */
+.sf-field { display: block; margin-top: 20px; }
+.sf-label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--pf-navy); }
+.sf-input {
+    display: block; width: 100%;
+    padding: 14px 16px;
+    border: 1.5px solid #cfe8f2; border-radius: 14px; background: #fff;
+    font-family: var(--pf-font-body); font-size: 15px; color: var(--pf-ink);
+}
+.sf-input::placeholder { color: #8a9aa8; }
+.sf-input:focus { outline: 0; border-color: var(--pf-blue); }
+.sf-input:disabled { background: #f1f6f9; color: #8a9aa8; cursor: not-allowed; }
+.sf-input[type="file"] { padding: 11px 14px; font-size: 14px; }
+.sf-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--pf-ink-2); }
+.sf-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+
+.sf-check { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 14.5px; cursor: pointer; }
+.sf-check input { width: 18px; height: 18px; flex: none; accent-color: var(--pf-blue); }
+.sf-check.is-consent { align-items: flex-start; margin-top: 28px; font-size: 13.5px; line-height: 1.5; color: var(--pf-ink-2); }
+.sf-check.is-consent input { margin-top: 2px; }
+.sf-check a { color: var(--pf-blue); text-decoration: underline; }
+
+/* day picker: seven toggle pills */
+.sf-days { display: flex; flex-wrap: wrap; gap: 10px; }
+.sf-day { position: relative; }
+.sf-day input { position: absolute; opacity: 0; pointer-events: none; }
+.sf-day span {
+    display: inline-block; min-width: 58px; padding: 10px 14px;
+    border: 1.5px solid #cfe8f2; border-radius: 999px; background: #fff;
+    text-align: center; font-size: 14px; color: var(--pf-blue);
+    cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+.sf-day input:checked + span { border-color: var(--pf-blue); background: var(--pf-blue); color: #fff; }
+.sf-day input:focus-visible + span { outline: 2px solid var(--pf-blue); outline-offset: 2px; }
+
+/* map pin picker */
+.sf-maptools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 18px 0 12px; }
+.sf-mapstatus { font-size: 13px; color: var(--pf-ink-2); }
+.sf-map {
+    isolation: isolate; height: 320px; overflow: hidden;
+    border-radius: 18px; box-shadow: 0 6px 22px rgba(20, 48, 77, .18);
+}
+
+.pf .sf-submit {
+    display: block; width: 100%; margin-top: 30px; padding: 16px 20px;
+    border: 0; border-radius: 999px; background: var(--pf-gradient);
+    font-family: var(--pf-font-display); font-size: 17px; font-weight: 500; color: #fff;
+    cursor: pointer; transition: filter .15s;
+}
+.sf-submit:hover { filter: brightness(1.07); }
+.sf-switch { margin: 26px 0 0; text-align: center; font-size: 14px; color: var(--pf-ink-2); }
+.sf-switch a { color: var(--pf-blue); font-weight: 500; }
+.sf-switch a:hover { text-decoration: underline; }
+
+@media (max-width: 640px) {
+    .sf-wrap { padding: 32px 16px 56px; }
+    .sf-head h1 { font-size: 30px; }
+    .sf-card { padding: 26px 20px 30px; border-radius: 22px; }
+    .sf-row { grid-template-columns: minmax(0, 1fr); }
+    .sf-map { height: 260px; }
+}

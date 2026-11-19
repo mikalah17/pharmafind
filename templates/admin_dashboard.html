@@ -1,316 +1,81 @@
-{% extends "base.html" %}
+{% extends "admin_base.html" %}
+{% set active_nav = 'dashboard' %}
 
-{% block title %}Admin dashboard — PharmaFind{% endblock %}
+{% block title %}Dashboard{% endblock %}
 
 {% block content %}
-    <h1>Admin dashboard</h1>
-        <p class="muted">Logged in as {{ session.admin_username }} · <a href="{{ url_for('admin_disputed') }}">Disputed listings</a> · <a href="{{ url_for('admin_activity') }}">Activity log</a> · <a href="{{ url_for('admin_account') }}">Account</a> · <a href="{{ url_for('admin_logout') }}">Log out</a></p>
-        {% if pharmacy_reports or review_reports %}
-        <h2>Pending reports</h2>
-        {% if pharmacy_reports %}
-            <table class="staff-table">
-                <thead>
-                    <tr>
-                        <th>Reference</th>
-                        <th>Pharmacy</th>
-                        <th>Reason</th>
-                        <th>Details</th>
-                        <th>Reported by</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for rep in pharmacy_reports %}
-                    <tr>
-                        <td class="report-ref">{{ rep.ref }}<div class="table-sub muted">{{ rep.created_at.strftime('%b %d, %Y') if rep.created_at else '' }}</div></td>
-                        <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=rep.pharmacy_id) }}">{{ rep.pharmacy_name }}</a></td>
-                        <td>{{ rep.reason }}</td>
-                        <td>{{ rep.comment or '' }}</td>
-                        <td>{{ rep.full_name or rep.email }}</td>
-                        <td class="admin-actions">
-                            <form action="{{ url_for('admin_dismiss_report', report_id=rep.report_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn small secondary">Dismiss</button>
-                            </form>
-                            <form action="{{ url_for('admin_delete_pharmacy', pharmacy_id=rep.pharmacy_id) }}" method="post" onsubmit='return confirm({{ ("Remove " ~ rep.pharmacy_name ~ "?")|tojson }});'>
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn small danger">Remove pharmacy</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    <h1 class="pfa-page-title">Welcome, {{ admin_name }}!</h1>
+    <p class="pfa-page-sub">Here's your PharmaFind overview. Monitor pharmacy activity, review disputed listings, manage access requests, and keep the platform running smoothly.</p>
+
+    <div class="pfa-stats">
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Pharmacies in this sample</div>
+            <div class="pfa-stat-num">{{ sample_count }}</div>
+            <a class="pfa-stat-link" href="#stock-accuracy">All {{ sample_count }} shown below</a>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Answers · last {{ flag_days }} days</div>
+            <div class="pfa-stat-num">{{ answers_total }}</div>
+            <a class="pfa-stat-link" href="{{ url_for('admin_disputed') }}">{{ answers_wrong }} disagree with listed stock</a>
+        </div>
+        <div class="pfa-stat">
+            <div class="pfa-stat-label">Flagged for review</div>
+            <div class="pfa-stat-num">{{ flagged_count }}</div>
+            <a class="pfa-stat-link" href="{{ admin_nav[2].href }}">View reports &rarr;</a>
+        </div>
+    </div>
+
+    <div class="pfa-quick">
+        <a class="pfa-chip-btn" href="{{ admin_nav[1].href }}">Pending verification &rarr;</a>
+        <a class="pfa-chip-btn" href="{{ admin_nav[2].href }}">Pending reports &rarr;</a>
+    </div>
+
+    <section class="pfa-panel" id="stock-accuracy" aria-labelledby="accuracy-title">
+        <h2 class="pfa-panel-title" id="accuracy-title">Stock-accuracy monitoring</h2>
+
+        <div class="pfa-notice" role="note">
+            <svg class="pfa-notice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.4v.1"/>
+            </svg>
+            <div>
+                <strong>A review signal, not an automatic ban</strong>
+                <p>Flag only when a pharmacy has {{ flag_min_answers }}+ availability answers in {{ flag_days }} days AND {{ flag_pct }}%+ disagree with the listed snapshot. Compare evidence and context before taking action.</p>
+            </div>
+        </div>
+
+        {% if accuracy %}
+            <div class="pfa-table-wrap">
+                <table class="pfa-table">
+                    <thead>
+                        <tr>
+                            <th>Pharmacy</th>
+                            <th>{{ flag_days }}-day answers</th>
+                            <th>Wrong / mismatch</th>
+                            <th>Review status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in accuracy %}
+                        <tr>
+                            <td class="pfa-strong">{{ r.name }}</td>
+                            <td>{{ r.total }}</td>
+                            <td>{{ r.wrong }} / {{ r.total }} · {{ '%.1f'|format(r.rate * 100) }}%</td>
+                            <td>
+                                {% if r.flagged %}
+                                    <a class="pfa-link" href="{{ url_for('pharmacy_detail', pharmacy_id=r.pharmacy_id) }}">Flagged · Inspect &rarr;</a>
+                                {% else %}
+                                    <span class="pfa-link-plain">Below threshold</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="pfa-empty">No customer stock answers in the last {{ flag_days }} days yet.</p>
         {% endif %}
 
-        {% if review_reports %}
-            <table class="staff-table">
-                <thead>
-                    <tr>
-                        <th>Reference</th>
-                        <th>Review</th>
-                        <th>Reason</th>
-                        <th>Details</th>
-                        <th>Reported by</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for rep in review_reports %}
-                    <tr>
-                        <td class="report-ref">{{ rep.ref }}<div class="table-sub muted">{{ rep.created_at.strftime('%b %d, %Y') if rep.created_at else '' }}</div></td>
-                        <td>
-                            {{ rep.rating }} ★ on <a href="{{ url_for('pharmacy_detail', pharmacy_id=rep.pharmacy_id) }}">{{ rep.pharmacy_name }}</a>
-                            <div class="table-sub muted">{{ rep.review_comment or '' }}</div>
-                        </td>
-                        <td>{{ rep.reason }}</td>
-                        <td>{{ rep.comment or '' }}</td>
-                        <td>{{ rep.full_name or rep.email }}</td>
-                        <td class="admin-actions">
-                            <form action="{{ url_for('admin_dismiss_report', report_id=rep.report_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn small secondary">Dismiss</button>
-                            </form>
-                            <form action="{{ url_for('admin_delete_review', review_id=rep.review_id) }}" method="post" onsubmit="return confirm('Remove this review?');">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn small danger">Remove review</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        {% endif %}
-    {% endif %}
-    
-        <h2>Pending verification</h2>
-    {% set pending = pharmacies | selectattr('is_verified', 'equalto', 0) | list %}
-    {% if pending %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Pharmacy</th>
-                    <th>FDA License To Operate</th>
-                    <th>Listings</th>
-                    <th>Staff</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for p in pending %}
-                <tr>
-                    <td>
-                        <a href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a>
-                        <div class="table-sub muted">{{ p.address }}</div>
-                    </td>
-                    <td>
-                        {{ p.fda_license_number or 'Not provided' }}
-                        {% if p.permit_photo %}
-                            <div class="table-sub"><a href="{{ url_for('admin_permit_photo', pharmacy_id=p.pharmacy_id) }}" target="_blank" rel="noopener">View permit photo</a></div>
-                        {% endif %}
-                    </td>
-                    <td>{{ p.listing_count }}</td>
-                    <td>{{ p.staff_count }}</td>
-                    <td class="admin-actions">
-                        <form action="{{ url_for('admin_verify_pharmacy', pharmacy_id=p.pharmacy_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small">Approve</button>
-                        </form>
-                            <details class="report-details">
-                            <summary>Reject</summary>
-                            <form action="{{ url_for('admin_reject_pharmacy', pharmacy_id=p.pharmacy_id) }}" method="post" class="report-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <textarea name="reason" maxlength="500" required placeholder="What should the owner fix? They will see this."></textarea>
-                                <button type="submit" class="btn small danger">Reject</button>
-                            </form>
-                        </details>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <p class="muted">Nothing pending verification right now.</p>
-    {% endif %}
-
-    <h2>Staff PRC licenses</h2>
-    {% if staff_prc %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Staff</th>
-                    <th>Pharmacy</th>
-                    <th>PRC license</th>
-                    <th>Status</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for s in staff_prc %}
-                <tr>
-                    <td>
-                        {{ s.username }}
-                        <div class="table-sub muted">{{ s.email }}</div>
-                    </td>
-                    <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=s.pharmacy_id) }}">{{ s.pharmacy_name }}</a></td>
-                    <td>
-                        {{ s.prc_license_number }}
-                        {% if s.prc_full_name %}<div class="table-sub">Name on ID: {{ s.prc_full_name }}</div>{% endif %}
-                        {% if s.prc_license_photo %}
-                            <div class="table-sub"><a href="{{ url_for('admin_prc_photo', user_id=s.user_id) }}" target="_blank" rel="noopener">View license photo</a></div>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if s.prc_verified_at %}Verified {{ s.prc_verified_at.strftime('%b %d, %Y') }}{% else %}<span class="muted">Not yet verified</span>{% endif %}
-                        <div class="table-sub muted">Account: {{ s.status }}</div>
-                    </td>
-                    <td class="admin-actions">
-                        <form action="{{ url_for('admin_verify_prc', user_id=s.user_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            {% if s.prc_verified_at %}
-                                <button type="submit" class="btn small secondary">Unverify</button>
-                            {% else %}
-                                <button type="submit" class="btn small">Mark verified</button>
-                            {% endif %}
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <p class="muted">No staff PRC licenses to check right now.</p>
-    {% endif %}
-
-    <h2>Verified pharmacies</h2>
-    {% set verified = pharmacies | selectattr('is_verified', 'equalto', 1) | list %}
-    {% if verified %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Pharmacy</th>
-                    <th>Listings</th>
-                    <th>Staff</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for p in verified %}
-                <tr>
-                    <td>
-                        <a href="{{ url_for('pharmacy_detail', pharmacy_id=p.pharmacy_id) }}">{{ p.name }}</a>
-                        <div class="table-sub muted">{{ p.address }}</div>
-                    </td>
-                    <td>{{ p.listing_count }}</td>
-                    <td>{{ p.staff_count }}</td>
-                    <td class="admin-actions">
-                        <form action="{{ url_for('admin_verify_pharmacy', pharmacy_id=p.pharmacy_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small secondary">Unverify</button>
-                        </form>
-                        <form action="{{ url_for('admin_delete_pharmacy', pharmacy_id=p.pharmacy_id) }}" method="post" onsubmit='return confirm({{ ("Remove " ~ p.name ~ "? You can restore it later from the removed list.")|tojson }});'>
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small danger">Remove</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <p class="muted">No verified pharmacies yet.</p>
-    {% endif %}
-
-    {% if removed_pharmacies %}
-        <h2>Removed pharmacies</h2>
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Pharmacy</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for p in removed_pharmacies %}
-                <tr>
-                    <td>
-                        {{ p.name }}
-                        <div class="table-sub muted">{{ p.address }}</div>
-                        {% if p.rejection_reason %}<div class="table-sub muted">Rejected: {{ p.rejection_reason }}</div>{% endif %}
-                    </td>
-                    <td>
-                        <form action="{{ url_for('admin_restore_pharmacy', pharmacy_id=p.pharmacy_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small secondary">Restore</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% endif %}
-
-    <h2>Recent reviews</h2>
-    {% if reviews %}
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Pharmacy</th>
-                    <th>Rating</th>
-                    <th>Comment</th>
-                    <th>Author</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for rv in reviews %}
-                <tr>
-                    <td><a href="{{ url_for('pharmacy_detail', pharmacy_id=rv.pharmacy_id) }}">{{ rv.pharmacy_name }}</a></td>
-                    <td>{{ rv.rating }} ★</td>
-                    <td>{{ rv.comment or '' }}</td>
-                    <td>{{ rv.full_name or rv.email }}</td>
-                    <td>
-                        <form action="{{ url_for('admin_delete_review', review_id=rv.review_id) }}" method="post" onsubmit="return confirm('Remove this review? You can restore it later from the removed list.');">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small danger">Remove</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <p class="muted">No reviews yet.</p>
-    {% endif %}
-
-    {% if removed_reviews %}
-        <h2>Removed reviews</h2>
-        <table class="staff-table">
-            <thead>
-                <tr>
-                    <th>Pharmacy</th>
-                    <th>Rating</th>
-                    <th>Comment</th>
-                    <th>Author</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for rv in removed_reviews %}
-                <tr>
-                    <td>{{ rv.pharmacy_name }}</td>
-                    <td>{{ rv.rating }} ★</td>
-                    <td>{{ rv.comment or '' }}</td>
-                    <td>{{ rv.full_name or rv.email }}</td>
-                    <td>
-                        <form action="{{ url_for('admin_restore_review', review_id=rv.review_id) }}" method="post">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn small secondary">Restore</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% endif %}
+        <p class="pfa-footnote">Wrong means listed-in-stock snapshot differs from what the customer found. Counts above describe this visible {{ sample_count }}-pharmacy sample, not platform totals.</p>
+    </section>
 {% endblock %}

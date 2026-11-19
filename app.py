@@ -48,6 +48,7 @@ then open given link
 """
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+import io
 import math 
 import re
 import hashlib 
@@ -65,7 +66,7 @@ from dotenv import load_dotenv
 load_dotenv()  # must run before db / notifications are imported
 
 from flask import (Flask, render_template, request, redirect, url_for, session,
-                flash, send_from_directory, abort, jsonify)
+                flash, send_from_directory, abort, jsonify, g)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect, CSRFError
@@ -73,6 +74,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import mysql.connector
 
 from db import get_connection
+from notifications import send_issue_report
 from notifications import (notify_stock_or_price_change, notify_admins_of_report,
                            notify_reporter_of_report_received, notify_reporters_of_outcome,
                            notify_staff_fully_verified, notify_owners_of_staff_request,
@@ -237,6 +239,70 @@ def clock(value):
     t = _to_time(value)
     return t.strftime("%I:%M %p").lstrip("0") if t else ""
 
+DAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+DAY_NAMES = dict(zip(DAY_CODES, ["Monday", "Tuesday", "Wednesday", "Thursday",
+                                 "Friday", "Saturday", "Sunday"]))
+
+
+def parse_days(values):
+    """['Sat', 'Mon'] -> 'Mon,Sat' (week order, junk ignored). '' if nothing valid was ticked."""
+    return ",".join(d for d in DAY_CODES if d in values)
+
+
+def days_set(days_open):
+    """'Mon,Tue' -> {'Mon', 'Tue'}. Empty or missing means every day, so old rows keep working."""
+    return {d for d in (days_open or "").split(",") if d in DAY_CODES} or set(DAY_CODES)
+
+
+@app.template_filter("days_label")
+def days_label(days_open):
+    """'Mon,Tue,Wed,Thu,Fri,Sat' -> 'Mon–Sat'; 'Mon,Wed,Fri' -> 'Mon, Wed, Fri'."""
+    days = days_set(days_open)
+    if len(days) == 7:
+        return "Every day"
+    runs, start, prev = [], None, None
+    for i in (i for i, d in enumerate(DAY_CODES) if d in days):
+        if start is None:
+            start = prev = i
+        elif i == prev + 1:
+            prev = i
+        else:
+            runs.append((start, prev))
+            start = prev = i
+    runs.append((start, prev))
+    parts = []
+    for a, b in runs:
+        if a == b:
+            parts.append(DAY_CODES[a])
+        elif b == a + 1:
+            parts.append(f"{DAY_CODES[a]}, {DAY_CODES[b]}")
+        else:
+            parts.append(f"{DAY_CODES[a]}–{DAY_CODES[b]}")
+    return ", ".join(parts)
+
+
+def is_open_now(opening, closing, days_open=None):
+    """True/False for a pharmacy right now (Philippine time), or None if no hours are set.
+    Equal opening and closing times mean open 24 hours. days_open is optional so old
+    callers keep working; without it every day counts as open."""
+    o, c = _to_time(opening), _to_time(closing)
+    if o is None or c is None:
+        return None
+    now_dt = datetime.now(PH_TZ)
+    now = now_dt.time()
+    days = days_set(days_open)
+    today = DAY_CODES[now_dt.weekday()]
+    yesterday = DAY_CODES[(now_dt.weekday() - 1) % 7]
+    if o == c:
+        return today in days
+    if o < c:
+        return today in days and o <= now <= c
+    # overnight: the early-morning part belongs to the previous day's opening
+    return (now >= o and today in days) or (now <= c and yesterday in days)
+
+
+app.jinja_env.globals["is_open_now"] = is_open_now
+
 # small helpers
 
 def safe_next(target, fallback):
@@ -296,6 +362,66 @@ def parse_price_and_stock(price_raw, stock_raw):
         return None, None, "Stock must be between 0 and 100,000."
     return round(price, 2), stock, None
 
+# dosage form -> unit shown under the price ("Per tablet")
+DOSAGE_FORMS = {"Tablet": "tablet", "Capsule": "capsule", "Syrup": "bottle",
+                "Oral Drops": "bottle", "Cream": "tube"}
+
+
+def med_label(name, strength):
+    return f"{name} {strength}".strip()
+
+
+def validate_medicine_form(form, allow_unset_form=False):
+    """Returns (values, errors). errors maps a field name to the message shown under it."""
+    v = {
+        "medicine_name": clean_name(form.get("medicine_name", "")),
+        "generic_name": clean_name(form.get("generic_name", "")),
+        "strength": clean_name(form.get("strength", "")),
+        "dosage_form": form.get("dosage_form", ""),
+        "category": "rx" if form.get("category") == "rx" else "otc",
+        "stock_qty": (form.get("stock_qty") or "").strip(),
+        "price": (form.get("price") or "").strip(),
+    }
+    errors = {}
+    if not v["medicine_name"]:
+        errors["medicine_name"] = "Enter the brand or medicine name."
+    elif len(v["medicine_name"]) > 150:
+        errors["medicine_name"] = "Keep the name to 150 characters or fewer."
+    if len(v["generic_name"]) > 150:
+        errors["generic_name"] = "Keep the generic name to 150 characters or fewer."
+    if len(v["strength"]) > 40:
+        errors["strength"] = "Keep the strength to 40 characters or fewer."
+    if v["dosage_form"] not in DOSAGE_FORMS and not (allow_unset_form and v["dosage_form"] == ""):
+        errors["dosage_form"] = "Choose a dosage form."
+
+    price = to_float(v["price"])
+    if price is None or price < 0:
+        errors["price"] = "Enter a valid price of ₱0.00 or more."
+    elif price > MAX_PRICE:
+        errors["price"] = f"Price can't be more than ₱{MAX_PRICE:,}."
+    try:
+        stock = int(v["stock_qty"])
+    except ValueError:
+        stock = None
+    if stock is None or stock < 0:
+        errors["stock_qty"] = "Enter a whole number of 0 or more."
+    elif stock > MAX_STOCK:
+        errors["stock_qty"] = f"Stock can't be more than {MAX_STOCK:,}."
+
+    v["_price"] = round(price, 2) if price is not None else None
+    v["_stock"] = stock
+    return v, errors
+
+
+def inventory_form_error(mode, values, errors, medicine_id=None, title_name="", locked=False):
+    """Remember the form + errors, then send the user back so the dialog reopens with them."""
+    session["inv_form"] = {
+        "mode": mode, "medicine_id": medicine_id, "title_name": title_name, "locked": locked,
+        "values": {k: val for k, val in values.items() if not k.startswith("_")},
+        "errors": errors,
+    }
+    return redirect_back("staff_inventory")
+
 def pharmacy_exists(cur, pharmacy_id):
     cur.execute("SELECT 1 FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
     return cur.fetchone() is not None
@@ -305,7 +431,7 @@ def pharmacy_exists(cur, pharmacy_id):
 LOG_PER_PAGE = 50
 INVENTORY_LOG_DAYS = 90
 ADMIN_LOG_CATEGORIES = ["account", "pharmacy", "review", "report", "team", "moderation"]
-OWNER_LOG_CATEGORIES = ["inventory", "pharmacy", "review", "team", "moderation"]
+OWNER_LOG_CATEGORIES = ["inventory", "login", "pharmacy", "review", "team", "moderation"]
 
 
 def log_event(cur, category, action, actor, pharmacy_id=None, target_type=None, target_id=None, detail=None):
@@ -350,6 +476,60 @@ def page_url(page):
     return url_for(request.endpoint, **args)
 
 
+def page_links(page, pages):
+    """[(1, url), (2, url), (None, None), (30, url)]: numbered pager with '…' gaps."""
+    keep = sorted(n for n in {1, 2, 3, page - 1, page, page + 1, pages} if 1 <= n <= pages)
+    out, last = [], 0
+    for n in keep:
+        if n - last > 1:
+            out.append((None, None))
+        out.append((n, page_url(n)))
+        last = n
+    return out
+
+
+def log_sentence(r):
+    """One activity row -> the sentence shown in the owner's log."""
+    action, detail = r["action"], (r["detail"] or "")
+    name, _, rest = detail.partition(": ")
+    if action == "listing_added":
+        return f"Added {name} medicine listing."
+    if action == "listing_updated":
+        m = re.match(r"₱([\d.]+) → ₱([\d.]+), stock (\d+) → (\d+)", rest)
+        if m:
+            p1, p2, s1, s2 = m.groups()
+            parts = []
+            if p1 != p2:
+                parts.append(f"price: ₱{p1} → ₱{p2}")
+            if s1 != s2:
+                parts.append(f"stock: {s1} → {s2}")
+            if parts:
+                return f"Updated {name} " + ", ".join(parts) + "."
+        return f"Updated {name}."
+    if action == "dispute_updated":
+        return f"Updated {name} inventory and cleared its dispute."
+    if action == "login":
+        return "Logged in."
+    fixed = {
+        "listing_removed": f"Removed {detail} from inventory.",
+        "dispute_resolved": f"Checked {detail} and cleared its dispute.",
+        "reply_posted": "Replied to a customer review.",
+        "reply_removed": "Removed a review reply.",
+        "profile_updated": "Saved the pharmacy profile.",
+        "photos_added": f"Added gallery photos ({detail}).",
+        "photo_deleted": "Deleted a gallery photo.",
+        "staff_request": "Requested staff access.",
+        "staff_approved": "Approved a staff access request.",
+        "staff_removed": "Removed a staff member's access.",
+        "resubmitted": "Resubmitted the pharmacy for review.",
+        "pharmacy_registered": "Registered the pharmacy.",
+    }
+    if action in fixed:
+        return fixed[action]
+    text = action.replace("_", " ").capitalize()
+    return f"{text}: {detail}" if detail else text
+
+
 def query_log(allowed, pharmacy_id=None):
     """Search, tag filter, date range and pagination shared by the admin and owner log pages."""
     q = request.args.get("q", "").strip()[:100]
@@ -358,6 +538,12 @@ def query_log(allowed, pharmacy_id=None):
         category = ""
     date_from = valid_date(request.args.get("from"))
     date_to = valid_date(request.args.get("to"))
+    actor = request.args.get("actor", "")
+    actor_id = None
+    if re.fullmatch(r"u[0-9]{1,9}", actor):
+        actor_id = int(actor[1:])          # one specific team member
+    elif actor not in ("owner", "staff"):
+        actor = ""
     page = max(request.args.get("page", 1, type=int), 1)
 
     where = ["l.category IN (" + ",".join(["%s"] * len(allowed)) + ")"]
@@ -380,10 +566,18 @@ def query_log(allowed, pharmacy_id=None):
         where.append("l.created_at < DATE_ADD(%s, INTERVAL 1 DAY)")
         params.append(date_to)
 
+    if actor_id is not None:
+        where.append("(l.actor_type = 'staff' AND l.actor_id = %s)")
+        params.append(actor_id)
+    elif actor:
+        where.append("u.role = %s")
+        params.append(actor)
+
     base = """
         FROM activity_log l
         LEFT JOIN pharmacies p
-          ON p.pharmacy_id = COALESCE(l.pharmacy_id, CASE WHEN l.target_type = 'pharmacy' THEN l.target_id END)
+        ON p.pharmacy_id = COALESCE(l.pharmacy_id, CASE WHEN l.target_type = 'pharmacy' THEN l.target_id END)
+        LEFT JOIN pharmacy_users u ON l.actor_type = 'staff' AND u.user_id = l.actor_id
         WHERE """ + " AND ".join(where)
 
     conn = get_connection()
@@ -391,7 +585,7 @@ def query_log(allowed, pharmacy_id=None):
 
 # old inventory change logs are removed here to prevent pileup
     cur.execute(
-        "DELETE FROM activity_log WHERE category = 'inventory' AND created_at < NOW() - INTERVAL %s DAY",
+        "DELETE FROM activity_log WHERE category IN ('inventory', 'login') AND created_at < NOW() - INTERVAL %s DAY",
         (INVENTORY_LOG_DAYS,)
     )
     conn.commit()
@@ -402,7 +596,7 @@ def query_log(allowed, pharmacy_id=None):
     page = min(page, pages)
 
     cur.execute(
-        "SELECT l.*, p.name AS pharmacy_name " + base +
+        "SELECT l.*, p.name AS pharmacy_name, u.role AS actor_role " + base +
         " ORDER BY l.created_at DESC, l.log_id DESC LIMIT %s OFFSET %s",
         params + [LOG_PER_PAGE, (page - 1) * LOG_PER_PAGE]
     )
@@ -410,12 +604,16 @@ def query_log(allowed, pharmacy_id=None):
     cur.close()
     conn.close()
 
+    for r in rows:
+        r["text"] = log_sentence(r)
+
     return {
         "rows": rows,
+        "page_links": page_links(page, pages),
         "total": total,
         "page": page,
         "pages": pages,
-        "f": {"q": q, "category": category, "date_from": date_from, "date_to": date_to},
+        "f": {"q": q, "category": category, "actor": actor, "date_from": date_from, "date_to": date_to},
         "prev_url": page_url(page - 1) if page > 1 else None,
         "next_url": page_url(page + 1) if page < pages else None,
     }
@@ -607,13 +805,13 @@ def close_pending_reports(cur, target_type, target_id, new_status="resolved"):
     """Marks every pending report on one pharmacy/review and returns their ids,
     so the reporters can be emailed once the change is committed."""
     cur.execute(
-        "SELECT report_id FROM reports WHERE target_type = %s AND target_id = %s AND status = 'pending'",
+        "SELECT report_id FROM reports WHERE target_type = %s AND target_id = %s AND status IN ('pending','in_review')",
         (target_type, target_id)
     )
     report_ids = [row[0] for row in cur.fetchall()]
     if report_ids:
         cur.execute(
-            "UPDATE reports SET status = %s WHERE target_type = %s AND target_id = %s AND status = 'pending'",
+            "UPDATE reports SET status = %s WHERE target_type = %s AND target_id = %s AND status IN ('pending','in_review')",
             (new_status, target_type, target_id)
         )
     return report_ids
@@ -950,6 +1148,137 @@ def join():
 def privacy():
     return render_template("privacy.html")
 
+@app.route("/help")
+def help_page():
+    return render_template("help.html")
+
+
+# report an issue (public form -> emailed to the PharmaFind inbox)
+
+LIMIT_ISSUE = "5 per hour"
+ISSUE_CATEGORIES = [
+    "Wrong pharmacy information",
+    "Medicine not found, or wrong stock or price",
+    "Website problem or error",
+    "Account or login problem",
+    "Suggestion",
+    "Other",
+]
+ISSUE_MAX_MESSAGE = 3000
+ISSUE_MAX_SCREENSHOT = 4 * 1024 * 1024   # the whole request is capped at 5 MB
+ISSUE_IMAGE_TYPES = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"),
+                     "WEBP": ("webp", "image/webp")}
+
+
+def issue_signed_in_user():
+    """(label, name, email) for whoever is logged in, so the form can be pre-filled.
+    Returns (None, "", "") for a visitor."""
+    queries = (
+        ("customer_id", "customer", "SELECT full_name, email FROM customers WHERE customer_id = %s"),
+        ("staff_id", "staff", "SELECT username, email FROM pharmacy_users WHERE user_id = %s"),
+        ("admin_id", "admin", "SELECT username, email FROM admins WHERE admin_id = %s"),
+    )
+    for key, kind, sql in queries:
+        if session.get(key):
+            conn = get_connection()
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, (session[key],))
+                row = cur.fetchone()
+            except mysql.connector.Error:
+                row = None
+            finally:
+                cur.close()
+                conn.close()
+            name, email = (row or ("", ""))
+            return f"{kind} #{session[key]}", name or "", email or ""
+    return None, "", ""
+
+
+def read_issue_screenshot(file):
+    """Checks the optional screenshot is a real JPG/PNG/WEBP image under the size limit.
+    Returns (filename, mimetype, bytes) or None when nothing was uploaded. Raises ValueError."""
+    if not file or not file.filename:
+        return None
+    data = file.read(ISSUE_MAX_SCREENSHOT + 1)
+    if len(data) > ISSUE_MAX_SCREENSHOT:
+        raise ValueError("The screenshot is too large. Please use one under 4 MB.")
+    try:
+        img = Image.open(io.BytesIO(data))
+        detected = img.format
+        img.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise ValueError("That screenshot isn't a valid image.")
+    if detected not in ISSUE_IMAGE_TYPES:
+        raise ValueError("The screenshot must be a JPG, PNG, or WEBP image.")
+    ext, mimetype = ISSUE_IMAGE_TYPES[detected]
+    return f"screenshot.{ext}", mimetype, data
+
+
+@app.route("/report-issue", methods=["GET", "POST"])
+@limiter.limit(LIMIT_ISSUE, methods=["POST"])
+def report_issue():
+    label, known_name, known_email = issue_signed_in_user()
+
+    if request.method == "GET":
+        page = request.args.get("page", "").strip()
+        if not page.startswith("/") or page.startswith("//"):
+            page = ""
+        form = {"name": known_name, "email": known_email, "category": "",
+                "page": page[:200], "message": ""}
+        return render_template("report_issue.html", form=form, categories=ISSUE_CATEGORIES,
+                               max_message=ISSUE_MAX_MESSAGE)
+
+    form = {
+        "name": clean_name(request.form.get("name"))[:100],
+        "email": request.form.get("email", "").strip()[:150],
+        "category": request.form.get("category", "").strip(),
+        "page": clean_name(request.form.get("page"))[:200],
+        "message": request.form.get("message", "").strip(),
+    }
+
+    # hidden "website" box: people never see it, bots fill it in. Pretend it worked.
+    if request.form.get("website"):
+        flash("Thanks! Your report was sent to our team.")
+        return redirect(url_for("report_issue"))
+
+    error = None
+    if not form["name"]:
+        error = "Please enter your name."
+    elif not valid_email(form["email"]):
+        error = "Please enter a valid email address so we can reply to you."
+    elif form["category"] not in ISSUE_CATEGORIES:
+        error = "Please choose what your report is about."
+    elif len(form["message"]) < 10:
+        error = "Please describe the issue in a little more detail."
+    elif len(form["message"]) > ISSUE_MAX_MESSAGE:
+        error = f"Please keep your message under {ISSUE_MAX_MESSAGE} characters."
+
+    screenshot = None
+    if not error:
+        try:
+            screenshot = read_issue_screenshot(request.files.get("screenshot"))
+        except ValueError as exc:
+            error = str(exc)
+
+    if not error:
+        reference = f"PF-ISS-{datetime.now(PH_TZ):%Y%m%d}-{secrets.token_hex(2).upper()}"
+        try:
+            sent = send_issue_report(reference, form["name"], form["email"], form["category"],
+                                     form["page"], form["message"],
+                                     account_label=label, screenshot=screenshot)
+        except Exception as exc:
+            app.logger.warning("Issue report email failed: %s", exc)
+            sent = False
+        if sent:
+            flash(f"Thanks! Your report was sent to our team. Reference number: {reference}. "
+                  "We'll reply to the email address you gave us.")
+            return redirect(url_for("report_issue"))
+        error = ("Sorry, we couldn't send your report right now. Please try again in a few "
+                 "minutes, or email us directly at pharmafind.ph@gmail.com.")
+    flash(error)
+    return render_template("report_issue.html", form=form, categories=ISSUE_CATEGORIES,
+                           max_message=ISSUE_MAX_MESSAGE)
 # search helpers
 
 MAX_TERMS = 5
@@ -1077,6 +1406,7 @@ def search():
                     p.longitude AS pharmacy_lng,
                     p.opening_time,
                     p.closing_time,
+                    p.days_open,
                     pm.price,
                     pm.stock_qty,
                     p.is_verified,
@@ -1111,13 +1441,19 @@ def search():
             sql += " AND pm.price <= %s"
             params.append(max_price_val)
         if open_now:
-            now_time = datetime.now(PH_TZ).strftime("%H:%M:%S")
+            now_dt = datetime.now(PH_TZ)
+            now_time = now_dt.strftime("%H:%M:%S")
+            today = DAY_CODES[now_dt.weekday()]
+            yesterday = DAY_CODES[(now_dt.weekday() - 1) % 7]
             sql += """ AND p.opening_time IS NOT NULL AND p.closing_time IS NOT NULL AND (
-                p.opening_time = p.closing_time
-                OR (p.opening_time < p.closing_time AND %s BETWEEN p.opening_time AND p.closing_time)
-                OR (p.opening_time > p.closing_time AND (%s >= p.opening_time OR %s <= p.closing_time))
+                (p.opening_time = p.closing_time AND FIND_IN_SET(%s, p.days_open))
+                OR (p.opening_time < p.closing_time AND %s BETWEEN p.opening_time AND p.closing_time
+                    AND FIND_IN_SET(%s, p.days_open))
+                OR (p.opening_time > p.closing_time AND (
+                    (%s >= p.opening_time AND FIND_IN_SET(%s, p.days_open))
+                    OR (%s <= p.closing_time AND FIND_IN_SET(%s, p.days_open))))
             )"""
-            params += [now_time, now_time, now_time]
+            params += [today, now_time, today, now_time, today, now_time, yesterday]
 
         if not multi:  
             if sort_by == "price":
@@ -1162,6 +1498,7 @@ def search():
                         "pharmacy_lng": row["pharmacy_lng"],
                         "opening_time": row["opening_time"],
                         "closing_time": row["closing_time"],
+                        "days_open": row["days_open"],
                         "is_verified": row["is_verified"],
                         "distance_km": row.get("distance_km"),
                         "best": {},
@@ -1513,6 +1850,8 @@ def toggle_favorite(pharmacy_id):
 @app.route("/favorites")
 @login_required
 def favorites():
+    tab = "pharmacies" if request.args.get("tab") == "pharmacies" else "medicines"
+    customer_id = session["customer_id"]
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute("""
@@ -1521,12 +1860,34 @@ def favorites():
         JOIN pharmacies p ON f.pharmacy_id = p.pharmacy_id
         WHERE f.customer_id = %s AND p.is_deleted = FALSE
         ORDER BY f.created_at DESC
-    """, (session["customer_id"],))
+    """, (customer_id,))
     favorited = cur.fetchall()
+
+    cur.execute("""
+        SELECT s.pharmacy_id, s.medicine_id,
+               m.name AS medicine_name, m.generic_name, m.is_prescription,
+               p.name AS pharmacy_name, p.address, p.opening_time, p.closing_time, p.days_open, p.is_verified,
+               pm.price, pm.stock_qty,
+               TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago
+        FROM notification_subscriptions s
+        JOIN pharmacies p ON p.pharmacy_id = s.pharmacy_id
+        JOIN medicines m ON m.medicine_id = s.medicine_id
+        LEFT JOIN pharmacy_medicines pm
+               ON pm.pharmacy_id = s.pharmacy_id AND pm.medicine_id = s.medicine_id
+        WHERE s.customer_id = %s AND p.is_deleted = FALSE
+        ORDER BY m.name, p.name
+    """, (customer_id,))
+    followed = cur.fetchall()
     cur.close()
     conn.close()
 
-    return render_template("favorites.html", pharmacies=favorited)
+    ratings = get_ratings_for_pharmacies({r["pharmacy_id"] for r in favorited + followed})
+    for r in favorited + followed:
+        avg, count = ratings.get(r["pharmacy_id"], (None, 0))
+        r["avg_rating"] = round(avg, 1) if avg is not None else None
+        r["review_count"] = count
+
+    return render_template("favorites.html", pharmacies=favorited, medicines=followed, tab=tab)
 
 @app.route("/follow/<int:pharmacy_id>/<int:medicine_id>", methods=["POST"])
 @limiter.limit(LIMIT_FAVORITE)
@@ -1736,7 +2097,7 @@ def account_delete():
         
         cur.execute(
             """UPDATE reports SET status = 'resolved'
-                WHERE target_type = 'review' AND status = 'pending'
+                WHERE target_type = 'review' AND status IN ('pending','in_review')
                 AND target_id IN (SELECT review_id FROM reviews WHERE customer_id = %s)""",
             (customer_id,)
         )
@@ -1830,7 +2191,7 @@ def delete_my_review(pharmacy_id):
         cur.execute("DELETE FROM reviews WHERE review_id = %s", (review_id,))
         cur.execute(
             """UPDATE reports SET status = 'resolved'
-               WHERE target_type = 'review' AND target_id = %s AND status = 'pending'""",
+               WHERE target_type = 'review' AND target_id = %s AND status IN ('pending','in_review')""",
             (review_id,)
         )
         log_event(cur, "review", "review_deleted", customer_actor(), pharmacy_id=pharmacy_id,
@@ -1959,7 +2320,7 @@ def confirm_stock(pharmacy_id, medicine_id):
     listing = cur.fetchone()
 
     if not listing:
-        flash("That medicine isn't listed at this pharmacy.")
+        notify("error", "That medicine isn't listed at this pharmacy.")
     else:
         try:
             cur.execute(
@@ -2025,7 +2386,26 @@ def staff_register():
             flash(error)
             cur.close()
             conn.close()
-            return render_template("staff_register.html", pharmacies=pharmacies)
+            return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
+
+        # An email that already has an account can only sign up again if the owner REJECTED that request,
+        # and only by proving it is theirs with the existing password (we never overwrite someone's password).
+        cur.execute("""SELECT user_id, password_hash, role, status, revoked_at, email_verified_at, prc_license_photo
+                       FROM pharmacy_users WHERE email = %s""", (email,))
+        existing = cur.fetchone()
+        reapply = False
+        if existing:
+            if not (existing["role"] == "staff" and existing["status"] == "rejected" and not existing["revoked_at"]):
+                flash("An account with that email already exists.")
+            elif not check_password_hash(existing["password_hash"], password):
+                flash("This email has a rejected request. To apply again, enter the same password you "
+                      "used when you first signed up.")
+            else:
+                reapply = True
+            if not reapply:
+                cur.close()
+                conn.close()
+                return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
 
         try:
             prc_photo_filename = save_permit_photo(prc_photo, "PRC license photo")
@@ -2033,23 +2413,36 @@ def staff_register():
             flash(str(exc))
             cur.close()
             conn.close()
-            return render_template("staff_register.html", pharmacies=pharmacies)
+            return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
         except OSError:
             flash("Could not save the uploaded photo. Please try again.")
             cur.close()
             conn.close()
-            return render_template("staff_register.html", pharmacies=pharmacies)
+            return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
 
         try:
-            cur.execute(
-                """INSERT INTO pharmacy_users
-                   (pharmacy_id, username, email, password_hash, role, status, privacy_consent_at,
-                    prc_full_name, prc_license_number, prc_license_photo)
-                   VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW(), %s, %s, %s)""",
-                (pharmacy_id_int, username, email, generate_password_hash(password),
-                 prc_full_name, prc_number, prc_photo_filename)
-            )
-            new_staff_id = cur.lastrowid
+            if reapply:
+                cur.execute(
+                    """UPDATE pharmacy_users
+                       SET pharmacy_id = %s, username = %s, status = 'pending', privacy_consent_at = NOW(),
+                           prc_full_name = %s, prc_license_number = %s, prc_license_photo = %s,
+                           prc_verified_at = NULL, requested_at = NOW(), decided_at = NULL,
+                           revoked_at = NULL, decision_reason = NULL
+                       WHERE user_id = %s AND status = 'rejected'""",
+                    (pharmacy_id_int, username, prc_full_name, prc_number, prc_photo_filename,
+                     existing["user_id"])
+                )
+                new_staff_id = existing["user_id"]
+            else:
+                cur.execute(
+                    """INSERT INTO pharmacy_users
+                       (pharmacy_id, username, email, password_hash, role, status, privacy_consent_at,
+                        prc_full_name, prc_license_number, prc_license_photo)
+                       VALUES (%s, %s, %s, %s, 'staff', 'pending', NOW(), %s, %s, %s)""",
+                    (pharmacy_id_int, username, email, generate_password_hash(password),
+                     prc_full_name, prc_number, prc_photo_filename)
+                )
+                new_staff_id = cur.lastrowid
             log_event(cur, "team", "staff_request", ("staff", new_staff_id, username),
                     pharmacy_id=pharmacy_id_int, detail=email)
             conn.commit()
@@ -2059,7 +2452,7 @@ def staff_register():
             flash("An account with that email already exists.")
             cur.close()
             conn.close()
-            return render_template("staff_register.html", pharmacies=pharmacies)
+            return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
         except Exception:
             conn.rollback()
             delete_permit_photo(prc_photo_filename)
@@ -2070,7 +2463,13 @@ def staff_register():
         cur.close()
         conn.close()
 
-        send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
+        if reapply:
+            if existing["prc_license_photo"]:
+                delete_permit_photo(existing["prc_license_photo"])   # the old, rejected photo
+            if not existing["email_verified_at"]:
+                send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
+        else:
+            send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
         email_owners_of_staff_request(new_staff_id)
 
         flash("Request sent! Check your email to confirm your address. "
@@ -2080,7 +2479,13 @@ def staff_register():
 
     cur.close()
     conn.close()
-    return render_template("staff_register.html", pharmacies=pharmacies)
+    return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
+
+def render_pharmacy_register():
+    """Shows the register form again with what the owner already typed."""
+    return render_template("pharmacy_register.html", form=request.form,
+                           day_codes=DAY_CODES, day_names=DAY_NAMES)
+
 
 @app.route("/pharmacy/register", methods=["GET", "POST"])
 @limiter.limit(LIMIT_PHARMACY_SIGNUP, methods=["POST"])
@@ -2090,9 +2495,14 @@ def pharmacy_register():
         address = request.form.get("address", "").strip()
         latitude = request.form.get("latitude", "").strip()
         longitude = request.form.get("longitude", "").strip()
-        opening_time = request.form.get("opening_time", "").strip()
-        closing_time = request.form.get("closing_time", "").strip()
-        contact_number = request.form.get("contact_number", "").strip()
+        is_24h = request.form.get("is_24h") == "on"
+        opening_time = parse_clock(request.form.get("opening_time", ""))
+        closing_time = parse_clock(request.form.get("closing_time", ""))
+        if is_24h:
+            opening_time = closing_time = "00:00:00"
+        days_open = parse_days(request.form.getlist("days_open"))
+        contact_number = request.form.get("contact_number", "").strip()[:30]
+        pharmacy_email = request.form.get("pharmacy_email", "").strip().lower()
         fda_license_number = request.form.get("fda_license_number", "").strip()
         username = request.form.get("username", "").strip()
         email = request.form.get("email", "").strip().lower()
@@ -2103,48 +2513,60 @@ def pharmacy_register():
                 or not username or not email or not password
                 or not permit_photo or not permit_photo.filename):
             flash("Pharmacy name, address, business permit photo, FDA license number, your name, email, and password are required.")
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
 
         if not valid_email(email):
-            flash("Please enter a valid email address.")
-            return render_template("pharmacy_register.html")
-        
+            flash("Please enter a valid login email address.")
+            return render_pharmacy_register()
+
+        if pharmacy_email and not valid_email(pharmacy_email):
+            flash("Please enter a valid email address for the pharmacy.")
+            return render_pharmacy_register()
+
+        if not days_open:
+            flash("Choose at least one day your pharmacy is open.")
+            return render_pharmacy_register()
+
+        if (opening_time is None) != (closing_time is None):
+            flash("Enter both an opening and a closing time, or leave both empty.")
+            return render_pharmacy_register()
+
         error = password_error(password)
         if error:
             flash(error)
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
 
         if not request.form.get("privacy_consent"):
             flash(PRIVACY_CONSENT_MESSAGE)
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
 
         lat_val = to_float(latitude)
         lng_val = to_float(longitude)
         if (lat_val is None or lng_val is None
                 or not (-90 <= lat_val <= 90 and -180 <= lng_val <= 180)):
             flash("Please place a pin on the map for your pharmacy's location.")
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
 
         try:
             photo_filename = save_permit_photo(permit_photo)
         except ValueError as exc:
             flash(str(exc))
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
         except OSError:
             flash("Could not save the uploaded photo. Please try again.")
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
 
         conn = get_connection()
         cur = conn.cursor()
         try:
             cur.execute(
                 """INSERT INTO pharmacies
-                    (name, address, latitude, longitude, opening_time, closing_time,
-                    contact_number, permit_photo, fda_license_number)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (name, address, lat_val, lng_val,
-                    opening_time or None, closing_time or None, contact_number or None,
-                    photo_filename, fda_license_number)
+                    (name, address, latitude, longitude, opening_time, closing_time, is_24h,
+                     days_open, contact_number, email, permit_photo, fda_license_number)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (name, address, lat_val, lng_val, opening_time, closing_time, is_24h,
+                 days_open, contact_number or None, pharmacy_email or None,
+                 photo_filename, fda_license_number)
             )
             pharmacy_id = cur.lastrowid
 
@@ -2164,7 +2586,7 @@ def pharmacy_register():
             flash("An account with that email already exists.")
             cur.close()
             conn.close()
-            return render_template("pharmacy_register.html")
+            return render_pharmacy_register()
         except Exception:
             conn.rollback()
             delete_permit_photo(photo_filename)
@@ -2185,7 +2607,7 @@ def pharmacy_register():
               "We also sent a confirmation link to your email.")
         return redirect(url_for("staff_dashboard"))
 
-    return render_template("pharmacy_register.html")
+    return render_pharmacy_register()
 
 @app.route("/staff/login", methods=["GET", "POST"])
 @limiter.limit(LIMIT_LOGIN, methods=["POST"])
@@ -2206,7 +2628,13 @@ def staff_login():
                 flash("Your account is waiting for approval from the pharmacy owner.")
                 return render_template("staff_login.html")
             if staff["status"] == "rejected":
-                flash("The pharmacy owner has not approved this account.")
+                if staff["revoked_at"]:
+                    flash("The pharmacy owner has removed your access to this pharmacy.")
+                else:
+                    reason = (staff.get("decision_reason") or "").strip().rstrip(".")
+                    flash("The pharmacy owner did not approve your request."
+                          + (f" Reason: {reason}." if reason else "")
+                          + " To apply again, use Staff sign up with this same email and your current password.")
                 return render_template("staff_login.html")
             if staff["role"] == "staff" and staff["prc_verified_at"] is None:
                 flash(PRC_NOT_VERIFIED_MESSAGE)
@@ -2217,6 +2645,16 @@ def staff_login():
             session["staff_pharmacy_id"] = staff["pharmacy_id"]
             session["staff_role"] = staff["role"]
             session["staff_sv"] = staff["session_version"]
+            try:   # a logging problem must never block a valid login
+                conn = get_connection()
+                cur = conn.cursor()
+                log_event(cur, "login", "login", ("staff", staff["user_id"], staff["username"]),
+                          pharmacy_id=staff["pharmacy_id"])
+                conn.commit()
+                cur.close()
+                conn.close()
+            except Exception as exc:
+                app.logger.warning("Could not log staff login: %s", exc)
             return redirect(safe_next(request.args.get("next"), url_for("staff_dashboard")))
 
         flash("Incorrect email or password.")
@@ -2230,81 +2668,28 @@ def staff_logout():
     return redirect(url_for("staff_login"))
 
 
-@app.route("/staff/dashboard")
-@staff_login_required
-def staff_dashboard():
-    pharmacy_id = session["staff_pharmacy_id"]
-    conn = get_connection()
-    cur = conn.cursor(dictionary=True)
-
-    cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
-    pharmacy = cur.fetchone()
-
-    if not pharmacy:
-        cur.execute(
-            "SELECT 1 AS rejected FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = TRUE AND rejection_reason IS NOT NULL",
-            (pharmacy_id,)
-        )
-        was_rejected = cur.fetchone()
-        cur.close()
-        conn.close()
-        if was_rejected and session.get("staff_role") == "owner":
-            return redirect(url_for("staff_rejected"))
-        clear_staff_session()
-        flash("Your pharmacy is no longer registered on PharmaFind.")
-        return redirect(url_for("staff_login"))
-
-    cur.execute("""
-        SELECT m.medicine_id, m.name, m.generic_name, m.is_prescription, pm.price, pm.stock_qty
-        FROM pharmacy_medicines pm
-        JOIN medicines m ON pm.medicine_id = m.medicine_id
-        WHERE pm.pharmacy_id = %s
-        ORDER BY m.name
-    """, (pharmacy_id,))
-    listings = cur.fetchall()
-
-    cur.execute("""
-        SELECT medicine_id, name FROM medicines
-        WHERE medicine_id NOT IN (
-            SELECT medicine_id FROM pharmacy_medicines WHERE pharmacy_id = %s
-        )
-        ORDER BY name
-    """, (pharmacy_id,))
-    unlisted_medicines = cur.fetchall()
-
-    pending_count = 0
-    if session.get("staff_role") == "owner":
-        cur.execute(
-            "SELECT COUNT(*) AS n FROM pharmacy_users WHERE pharmacy_id = %s AND status = 'pending'",
-            (pharmacy_id,)
-        )
-        pending_count = cur.fetchone()["n"]
-
-    cur.close()
-    conn.close()
-
-    return render_template(
-        "staff_dashboard.html",
-        pharmacy=pharmacy,
-        listings=listings,
-        unlisted_medicines=unlisted_medicines,
-        pending_count=pending_count
-    )
-
 @app.route("/staff/profile", methods=["GET", "POST"])
 @staff_login_required
 def staff_profile():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT user_id, username, email, role, email_verified_at FROM pharmacy_users WHERE user_id = %s", (session["staff_id"],))
+    cur.execute(
+        """SELECT user_id, username, email, phone_number, role, email_verified_at
+           FROM pharmacy_users WHERE user_id = %s""",
+        (session["staff_id"],)
+    )
     me = cur.fetchone()
 
     if request.method == "POST":
         username = clean_name(request.form.get("username", ""))[:50]
+        phone_number = request.form.get("phone_number", "").strip()[:30]
         if not username:
-            flash("Please enter a name.")
+            flash("Please enter your name.")
         else:
-            cur.execute("UPDATE pharmacy_users SET username = %s WHERE user_id = %s", (username, session["staff_id"]))
+            cur.execute(
+                "UPDATE pharmacy_users SET username = %s, phone_number = %s WHERE user_id = %s",
+                (username, phone_number or None, session["staff_id"])
+            )
             conn.commit()
             session["staff_username"] = username
             flash("Profile saved.")
@@ -2320,7 +2705,7 @@ def staff_profile():
         email_action=url_for("staff_profile_email"),
         password_action=url_for("staff_profile_password"),
         current_email=me["email"],
-        pending_email=get_pending_email("staff", session["staff_id"])   # <- added
+        pending_email=get_pending_email("staff", session["staff_id"])
     )
 
 @app.route("/staff/profile/password", methods=["POST"])
@@ -2353,37 +2738,106 @@ def staff_resend_verification():
     flash(resend_verification("staff", session["staff_id"]))
     return redirect(url_for("staff_profile"))
 
+# Replace BOTH existing routes in app.py (staff_team and staff_team_action, the block that starts
+# with @app.route("/staff/team") and ends just before @app.route("/staff/activity")) with everything below.
+
+TEAM_TABS = ("approved", "rejected", "revoked")
+
+
+def team_initials(name):
+    parts = (name or "").split()
+    if not parts:
+        return "?"
+    return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper()
+
+
+def team_date(dt):
+    """June 10, 2026"""
+    return f"{dt:%B} {dt.day}, {dt.year}" if dt else "—"
+
+
+def team_datetime(dt):
+    """24 Oct 2026, 10:15 AM"""
+    if not dt:
+        return ""
+    return f"{dt.day} {dt:%b %Y}, " + dt.strftime("%I:%M %p").lstrip("0")
+
+
+def load_team(cur, pharmacy_id):
+    """Every member of one pharmacy with display fields added. cur must be a dict cursor.
+    state is pending / approved / rejected / revoked (revoked = was approved, owner removed them)."""
+    cur.execute(
+        """SELECT user_id, username, email, role, status, prc_full_name, prc_license_number,
+                  prc_verified_at, requested_at, decided_at, revoked_at, decision_reason
+           FROM pharmacy_users
+           WHERE pharmacy_id = %s
+           ORDER BY role = 'owner' DESC, username""",
+        (pharmacy_id,)
+    )
+    members = cur.fetchall()
+    for m in members:
+        m["initials"] = team_initials(m["username"])
+        m["since"] = team_date(m["decided_at"] or m["requested_at"])
+        m["requested_label"] = team_datetime(m["requested_at"])
+        if m["status"] == "rejected":
+            m["state"] = "revoked" if m["revoked_at"] else "rejected"
+        else:
+            m["state"] = m["status"]
+    return members
+
+
 @app.route("/staff/team")
 @owner_required
 def staff_team():
     pharmacy_id = session["staff_pharmacy_id"]
+    tab = request.args.get("tab", "approved")
+    if tab not in TEAM_TABS:
+        tab = "approved"
+
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-
     cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
     pharmacy = cur.fetchone()
-
-    cur.execute("""
-        SELECT user_id, username, email, role, status, prc_full_name, prc_license_number, prc_verified_at
-        FROM pharmacy_users
-        WHERE pharmacy_id = %s
-        ORDER BY FIELD(status, 'pending', 'approved', 'rejected'), role = 'owner' DESC, username
-    """, (pharmacy_id,))
-    members = cur.fetchall()
+    members = load_team(cur, pharmacy_id)
     cur.close()
     conn.close()
 
-    return render_template("staff_team.html", pharmacy=pharmacy, members=members)
+    pending = sorted((m for m in members if m["state"] == "pending"), key=lambda m: m["requested_at"])
+    groups = {t: [m for m in members if m["state"] == t] for t in TEAM_TABS}
+    return render_template("staff_team.html", pharmacy=pharmacy, pending=pending,
+                           groups=groups, tab=tab, rows=groups[tab])
+
+
+@app.route("/staff/team/<int:user_id>")
+@owner_required
+def staff_team_request(user_id):
+    pharmacy_id = session["staff_pharmacy_id"]
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
+    pharmacy = cur.fetchone()
+    members = load_team(cur, pharmacy_id)
+    cur.close()
+    conn.close()
+
+    member = next((m for m in members if m["user_id"] == user_id and m["role"] != "owner"), None)
+    if not member:
+        abort(404)
+    return render_template("staff_team_request.html", pharmacy=pharmacy, m=member)
 
 
 @app.route("/staff/team/<int:user_id>/<action>", methods=["POST"])
 @owner_required
 def staff_team_action(user_id, action):
-    if action not in ("approve", "reject"):
+    """approve: pending or rejected/revoked -> approved.
+    reject: pending -> rejected (reason required).
+    revoke: approved -> rejected, marked revoked (reason optional)."""
+    if action not in ("approve", "reject", "revoke"):
         abort(404)
 
     pharmacy_id = session["staff_pharmacy_id"]
-    new_status = "approved" if action == "approve" else "rejected"
+    reason = clean_name(request.form.get("reason", ""))[:500]
+    allowed_from = {"approve": ("pending", "rejected"), "reject": ("pending",), "revoke": ("approved",)}
 
     conn = get_connection()
     cur = conn.cursor()
@@ -2391,119 +2845,78 @@ def staff_team_action(user_id, action):
         "SELECT status FROM pharmacy_users WHERE user_id = %s AND pharmacy_id = %s AND role <> 'owner'",
         (user_id, pharmacy_id)
     )
-    before = cur.fetchone()
-    previous_status = before[0] if before else None
-    cur.execute(
-        """UPDATE pharmacy_users SET status = %s
-            WHERE user_id = %s AND pharmacy_id = %s AND role <> 'owner'""",
-                (new_status, user_id, pharmacy_id)
-    )
+    row = cur.fetchone()
+    previous_status = row[0] if row else None
+
+    error = None
+    if previous_status is None:
+        error = "Couldn't find that person."
+    elif previous_status not in allowed_from[action]:
+        error = "That request was already handled."
+    elif action == "reject" and not reason:
+        error = "Please write a reason so they know why the request was declined."
+    if error:
+        cur.close()
+        conn.close()
+        flash(error)
+        return redirect_back("staff_team")
+
+    where = "WHERE user_id = %s AND pharmacy_id = %s AND role <> 'owner' AND status = %s"
+    where_params = (user_id, pharmacy_id, previous_status)
+    if action == "approve":
+        cur.execute(
+            "UPDATE pharmacy_users SET status = 'approved', decided_at = NOW(), revoked_at = NULL, "
+            "decision_reason = NULL " + where, where_params
+        )
+    elif action == "reject":
+        cur.execute(
+            "UPDATE pharmacy_users SET status = 'rejected', decided_at = NOW(), revoked_at = NULL, "
+            "decision_reason = %s " + where, (reason,) + where_params
+        )
+    else:
+        cur.execute(
+            "UPDATE pharmacy_users SET status = 'rejected', decided_at = NOW(), revoked_at = NOW(), "
+            "decision_reason = %s " + where, (reason or None,) + where_params
+        )
     changed = cur.rowcount
     if changed:
         log_event(cur, "team", "staff_approved" if action == "approve" else "staff_removed", staff_actor(),
-                pharmacy_id=pharmacy_id, target_type="staff", target_id=user_id)
+                  pharmacy_id=pharmacy_id, target_type="staff", target_id=user_id, detail=reason or None)
     conn.commit()
     cur.close()
     conn.close()
 
-    if changed:
-        flash("Staff member approved." if action == "approve" else "Staff access removed.")
-        if action == "approve":
-            email_staff_if_fully_verified(user_id)
-        elif previous_status in ("pending", "approved"):
-            email_staff_access_ended(user_id, previous_status)
-    else:
+    if not changed:
         flash("Couldn't update that person.")
-    return redirect(url_for("staff_team"))
+        return redirect(url_for("staff_team"))
+
+    if action == "approve":
+        flash("Staff member approved.")
+        email_staff_if_fully_verified(user_id)
+        return redirect(url_for("staff_team"))
+
+    email_staff_access_ended(user_id, previous_status)
+    if action == "reject":
+        flash("Request rejected.")
+        return redirect(url_for("staff_team", tab="rejected"))
+    flash("Staff access revoked.")
+    return redirect(url_for("staff_team", tab="revoked"))
 
 @app.route("/staff/activity")
 @owner_required
 def staff_activity():
     data = query_log(OWNER_LOG_CATEGORIES, session["staff_pharmacy_id"])
-    return render_template("activity_log.html", is_admin=False, categories=OWNER_LOG_CATEGORIES, **data)
-
-@app.route("/staff/pharmacy", methods=["GET", "POST"])
-@owner_required
-def staff_pharmacy_edit():
-    pharmacy_id = session["staff_pharmacy_id"]
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
-    pharmacy = cur.fetchone()
-    if not pharmacy:
-        cur.close()
-        conn.close()
-        abort(404)
-
-    if request.method == "POST":
-        description = request.form.get("description", "").strip()[:1000]
-        contact = request.form.get("contact_number", "").strip()[:30]
-        is_24h = request.form.get("is_24h") == "on"
-        opening = parse_clock(request.form.get("opening_time", ""))
-        closing = parse_clock(request.form.get("closing_time", ""))
-        if is_24h:
-            opening = closing = "00:00:00"
-        payments = [k for k in PAYMENT_LABELS if k in request.form.getlist("payment")]
-
-        new_logo = new_cover = None
-        try:
-            new_logo = save_public_image(request.files.get("logo"), 400)
-            new_cover = save_public_image(request.files.get("cover"), 1600)
-        except ValueError as exc:
-            delete_public_image(new_logo)
-            cur.close()
-            conn.close()
-            flash(str(exc))
-            return redirect(url_for("staff_pharmacy_edit"))
-
-        logo, cover = pharmacy["logo"], pharmacy["cover"]
-        if new_logo:
-            delete_public_image(logo)
-            logo = new_logo
-        elif request.form.get("remove_logo") == "on":
-            delete_public_image(logo)
-            logo = None
-        if new_cover:
-            delete_public_image(cover)
-            cover = new_cover
-        elif request.form.get("remove_cover") == "on":
-            delete_public_image(cover)
-            cover = None
-
-        cur.execute(
-            """UPDATE pharmacies SET description = %s, contact_number = %s,
-                    opening_time = %s, closing_time = %s, is_24h = %s,
-                    has_delivery = %s, senior_discount = %s, pwd_discount = %s,
-                    payment_methods = %s, logo = %s, cover = %s
-            WHERE pharmacy_id = %s""",
-            (description or None, contact or None, opening, closing, is_24h,
-            request.form.get("has_delivery") == "on",
-            request.form.get("senior_discount") == "on",
-            request.form.get("pwd_discount") == "on",
-                    ",".join(payments) or None, logo, cover, pharmacy_id)
-        )
-        log_event(cur, "pharmacy", "profile_updated", staff_actor(), pharmacy_id=pharmacy_id,
-            target_type="pharmacy", target_id=pharmacy_id)
-        conn.commit()
-        cur.close()
-        conn.close()
-        flash("Pharmacy profile saved.")
-        return redirect(url_for("staff_pharmacy_edit"))
-
-    cur.execute("SELECT photo_id, filename FROM pharmacy_photos WHERE pharmacy_id = %s ORDER BY photo_id",
-                (pharmacy_id,))
-    photos = cur.fetchall()
+    cur.execute("""SELECT user_id, username, revoked_at FROM pharmacy_users
+                   WHERE pharmacy_id = %s AND role = 'staff' AND (status = 'approved' OR revoked_at IS NOT NULL)
+                   ORDER BY username""", (session["staff_pharmacy_id"],))
+    members = cur.fetchall()
     cur.close()
     conn.close()
-
-    return render_template(
-        "staff_pharmacy_edit.html",
-        pharmacy=pharmacy,
-        photos=photos,
-        payment_labels=PAYMENT_LABELS,
-        selected_payments=(pharmacy["payment_methods"] or "").split(","),
-        max_photos=MAX_GALLERY_PHOTOS
-    )
+    member_label = next((m["username"] for m in members if f"u{m['user_id']}" == data["f"]["actor"]), None)
+    return render_template("staff_activity.html", categories=OWNER_LOG_CATEGORIES,
+                           members=members, member_label=member_label, **data)
 
 
 @app.route("/staff/pharmacy/photos", methods=["POST"])
@@ -2567,40 +2980,8 @@ def staff_photo_delete(photo_id):
     return redirect(url_for("staff_pharmacy_edit"))
 
 
-@app.route("/staff/review/<int:review_id>/reply", methods=["POST"])
-@limiter.limit(LIMIT_REVIEW)
-@staff_login_required
-def staff_review_reply(review_id):
-    pharmacy_id = session["staff_pharmacy_id"]
-    text = request.form.get("reply", "").strip()[:1000]
-
-    conn = get_connection()
-    cur = conn.cursor()
-    if text:
-        cur.execute(
-            """UPDATE reviews SET reply_text = %s, replied_at = NOW(), replied_by = %s
-                WHERE review_id = %s AND pharmacy_id = %s AND is_deleted = FALSE""",
-            (text, session["staff_id"], review_id, pharmacy_id)
-        )
-    else:
-        cur.execute(
-            """UPDATE reviews SET reply_text = NULL, replied_at = NULL, replied_by = NULL
-                WHERE review_id = %s AND pharmacy_id = %s""",
-            (review_id, pharmacy_id)
-        )
-    changed = cur.rowcount
-    if changed:
-        log_event(cur, "review", "reply_posted" if text else "reply_removed", staff_actor(),
-                pharmacy_id=pharmacy_id, target_type="review", target_id=review_id)
-    conn.commit()
-    cur.close()
-    conn.close()
-
-    if not changed:
-        flash("Couldn't update that reply.")
-    else:
-        flash("Reply posted." if text else "Reply removed.")
-    return redirect(url_for("pharmacy_detail", pharmacy_id=pharmacy_id))
+# In app.py, replace the whole staff_rejected() function (the part from
+# @app.route("/staff/rejected" ... down to its last return) with this.
 
 @app.route("/staff/rejected", methods=["GET", "POST"])
 @limiter.limit(LIMIT_PHARMACY_SIGNUP, methods=["POST"])
@@ -2621,13 +3002,16 @@ def staff_rejected():
         conn.close()
         return redirect(url_for("staff_dashboard"))
 
+    fda_value = pharmacy["fda_license_number"] or ""      # what the form shows first
+
     if request.method == "POST":
         fda = request.form.get("fda_license_number", "").strip()[:100]
+        fda_value = fda                                    # keep what they typed if there is an error
         photo = request.files.get("permit_photo")
         error = None
         new_photo = None
         if not fda:
-            error = "FDA license number is required."
+            error = "Enter your FDA license number."
         elif photo and photo.filename:
             try:
                 new_photo = save_permit_photo(photo)
@@ -2635,159 +3019,37 @@ def staff_rejected():
                 error = str(exc)
 
         if error:
-            flash(error)
+            notify("error", "Couldn't resubmit", error)
         else:
             cur.execute(
                 """UPDATE pharmacies
                 SET is_deleted = FALSE, is_verified = 0, rejection_reason = NULL,
                     fda_license_number = %s, permit_photo = %s
                 WHERE pharmacy_id = %s""",
-                        (fda, new_photo or pharmacy["permit_photo"], pharmacy_id)
+                (fda, new_photo or pharmacy["permit_photo"], pharmacy_id)
             )
             log_event(cur, "pharmacy", "resubmitted", staff_actor(), pharmacy_id=pharmacy_id,
-                    target_type="pharmacy", target_id=pharmacy_id)
+                      target_type="pharmacy", target_id=pharmacy_id)
             conn.commit()
             if new_photo and pharmacy["permit_photo"]:
                 delete_permit_photo(pharmacy["permit_photo"])
             cur.close()
             conn.close()
-            flash("Resubmitted. An administrator will review it again.")
+            notify("success", "Resubmitted", "An administrator will review it again.")
             return redirect(url_for("staff_dashboard"))
+
+    cur.close()
+    conn.close()
+    return render_template("staff_rejected.html", pharmacy=pharmacy, fda_value=fda_value)
 
     cur.close()
     conn.close()
     return render_template("staff_rejected.html", pharmacy=pharmacy)
 
-@app.route("/staff/inventory/add", methods=["POST"])
-@staff_login_required
-def staff_inventory_add():
-    pharmacy_id = session["staff_pharmacy_id"]
-    medicine_name = clean_name(request.form.get("medicine_name", ""))
-    generic_name = clean_name(request.form.get("generic_name", ""))
-
-    if not medicine_name or len(medicine_name) > 150 or len(generic_name) > 150:
-        flash("Medicine name is required (150 characters max).")
-        return redirect(url_for("staff_dashboard"))
-
-    price, stock_qty, error = parse_price_and_stock(
-        request.form.get("price", "").strip(),
-        request.form.get("stock_qty", "").strip()
-    )
-    if error:
-        flash(error)
-        return redirect(url_for("staff_dashboard"))
-
-    conn = get_connection()
-    cur = conn.cursor(dictionary=True)
-    try:
-        cur.execute("SELECT medicine_id FROM medicines WHERE LOWER(name) = LOWER(%s) LIMIT 1", (medicine_name,))
-        existing = cur.fetchone()
-
-        if existing:
-            medicine_id = existing["medicine_id"]
-        else:
-            cur.execute(
-                "INSERT INTO medicines (name, generic_name, is_prescription) VALUES (%s, %s, %s)",
-                (medicine_name, generic_name or None, request.form.get("is_prescription") == "on")
-            )
-            medicine_id = cur.lastrowid
-
-        cur.execute(
-            """INSERT INTO pharmacy_medicines (pharmacy_id, medicine_id, price, stock_qty)
-                VALUES (%s, %s, %s, %s)""",
-                (pharmacy_id, medicine_id, price, stock_qty)
-        )
-        log_event(cur, "inventory", "listing_added", staff_actor(), pharmacy_id=pharmacy_id,
-                target_type="medicine", target_id=medicine_id,
-                detail=f"{medicine_name}: ₱{price:.2f}, stock {stock_qty}")
-        conn.commit()
-        flash(f"{'Added' if existing else 'Created and added'} {medicine_name} to your inventory.")
-    except mysql.connector.IntegrityError:
-        conn.rollback()
-        flash("That medicine is already in your inventory.")
-    finally:
-        cur.close()
-        conn.close()
-
-    return redirect(url_for("staff_dashboard"))
 
 
-@app.route("/staff/inventory/remove/<int:medicine_id>", methods=["POST"])
-@staff_login_required
-def staff_inventory_remove(medicine_id):
-    pharmacy_id = session["staff_pharmacy_id"]
-    conn = get_connection()
-    cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT name FROM medicines WHERE medicine_id = %s", (medicine_id,))
-    med = cur.fetchone()
-    cur.execute(
-        "DELETE FROM pharmacy_medicines WHERE pharmacy_id = %s AND medicine_id = %s",
-        (pharmacy_id, medicine_id)
-    )
-    if cur.rowcount:
-        log_event(cur, "inventory", "listing_removed", staff_actor(), pharmacy_id=pharmacy_id,
-                target_type="medicine", target_id=medicine_id, detail=med["name"] if med else None)
-    conn.commit()
-    cur.close()
-    conn.close()
-    flash("Medicine removed from your inventory.")
-    return redirect(url_for("staff_dashboard"))
 
 
-@app.route("/pharmacy/<int:pharmacy_id>/medicine/<int:medicine_id>/update", methods=["POST"])
-@staff_login_required
-def update_medicine_listing(pharmacy_id, medicine_id):
-    if session["staff_pharmacy_id"] != pharmacy_id:
-        flash("You can only update listings for your own pharmacy.")
-        return redirect(url_for("staff_dashboard"))
-
-    new_price, new_stock_qty, error = parse_price_and_stock(
-        request.form.get("price", "").strip(),
-        request.form.get("stock_qty", "").strip()
-    )
-    if error:
-        flash(error)
-        return redirect(url_for("staff_dashboard"))
-
-    conn = get_connection()
-    cur = conn.cursor(dictionary=True)
-
-    cur.execute(
-        """SELECT pm.price, pm.stock_qty, m.name FROM pharmacy_medicines pm
-        JOIN medicines m ON pm.medicine_id = m.medicine_id
-        WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s""",
-        (pharmacy_id, medicine_id)
-    )
-    current = cur.fetchone()
-    if not current:
-        cur.close()
-        conn.close()
-        flash("That medicine isn't listed at this pharmacy.")
-        return redirect(url_for("staff_dashboard"))
-
-    old_price = float(current["price"])
-    old_stock_qty = current["stock_qty"]
-
-    cur.execute(
-        "UPDATE pharmacy_medicines SET price = %s, stock_qty = %s WHERE pharmacy_id = %s AND medicine_id = %s",
-                (new_price, new_stock_qty, pharmacy_id, medicine_id)
-    )
-    if old_price != new_price or old_stock_qty != new_stock_qty:
-        log_event(cur, "inventory", "listing_updated", staff_actor(), pharmacy_id=pharmacy_id,
-            target_type="medicine", target_id=medicine_id,
-            detail=f"{current['name']}: ₱{old_price:.2f} → ₱{new_price:.2f}, stock {old_stock_qty} → {new_stock_qty}")
-    conn.commit()
-    cur.close()
-    conn.close()
-
-    threading.Thread(
-        target=_notify_safely,
-        args=(pharmacy_id, medicine_id, old_price, new_price, old_stock_qty, new_stock_qty),
-        daemon=True
-    ).start()
-
-    flash("Listing updated.")
-    return redirect(url_for("staff_dashboard"))
 
 # admin
 
@@ -2799,6 +3061,60 @@ def admin_login_required(view):
             return redirect(url_for("admin_login", next=request.path))
         return view(*args, **kwargs)
     return wrapped
+
+
+ADMIN_NAV = [
+    # (key used by {% set active_nav %}, label, endpoint name)
+    ("dashboard",    "Dashboard",    "admin_dashboard"),
+    ("verification", "Verification", "admin_verification"),
+    ("reports",      "Reports",      "admin_reports"),
+    ("moderation",   "Moderation",   "admin_moderation"),
+]
+
+
+@app.context_processor
+def inject_admin_shell():
+    if "admin_id" not in session:
+        return {}
+
+    nav = [{"key": key, "label": label, "href": url_for(endpoint)}
+           for key, label, endpoint in ADMIN_NAV]
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM reports WHERE status = 'pending'")
+    pending_reports = cur.fetchone()[0]
+    cur.execute("SELECT COUNT(*) FROM pharmacies WHERE is_deleted = FALSE AND is_verified = 0")
+    pending_pharmacies = cur.fetchone()[0]
+    cur.execute("""SELECT COUNT(*) FROM pharmacy_users u
+                   JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+                   WHERE u.role = 'staff' AND u.prc_license_number IS NOT NULL
+                     AND u.prc_verified_at IS NULL AND p.is_deleted = FALSE""")
+    pending_prc = cur.fetchone()[0]
+    cur.close()
+    conn.close()
+
+    def plural(n, one, many):
+        return f"{n} {one if n == 1 else many}"
+
+    # what the bell dropdown lists: only the modules that actually have something waiting
+    alerts = []
+    if pending_reports:
+        alerts.append({"label": "Reports", "count": pending_reports,
+                       "detail": plural(pending_reports, "report", "reports") + " waiting for review",
+                       "href": url_for("admin_reports")})
+    if pending_pharmacies:
+        alerts.append({"label": "Pharmacy verification", "count": pending_pharmacies,
+                       "detail": plural(pending_pharmacies, "pharmacy", "pharmacies") + " waiting to be verified",
+                       "href": url_for("admin_verification")})
+    if pending_prc:
+        alerts.append({"label": "Staff PRC licenses", "count": pending_prc,
+                       "detail": plural(pending_prc, "license", "licenses") + " waiting to be checked",
+                       "href": url_for("admin_verification", tab="prc")})
+
+    return {"admin_nav": nav,
+            "admin_alerts": alerts,
+            "admin_badge_count": pending_reports + pending_pharmacies + pending_prc}
 
 @app.route("/admin/login", methods=["GET", "POST"])
 @limiter.limit(LIMIT_ADMIN_LOGIN, methods=["POST"])
@@ -2835,7 +3151,10 @@ def admin_logout():
 def admin_account():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT admin_id, username, email FROM admins WHERE admin_id = %s", (session["admin_id"],))
+    cur.execute(
+        "SELECT admin_id, username, email, full_name, phone_number FROM admins WHERE admin_id = %s",
+        (session["admin_id"],)
+    )
     admin = cur.fetchone()
     cur.close()
     conn.close()
@@ -2846,6 +3165,27 @@ def admin_account():
         password_action=url_for("admin_account_password"),
         current_email=admin["email"] or ""
     )
+
+
+@app.route("/admin/account/profile", methods=["POST"])
+@limiter.limit(LIMIT_ACCOUNT)
+@admin_login_required
+def admin_account_profile():
+    full_name = clean_name(request.form.get("full_name", ""))[:150]
+    phone_number = request.form.get("phone_number", "").strip()[:30]
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE admins SET full_name = %s, phone_number = %s WHERE admin_id = %s",
+        (full_name or None, phone_number or None, session["admin_id"])
+    )
+    log_event(cur, "account", "profile_updated", admin_actor())
+    conn.commit()
+    cur.close()
+    conn.close()
+    flash("Profile saved.")
+    return redirect(url_for("admin_account"))
 
 
 @app.route("/admin/account/password", methods=["POST"])
@@ -2935,7 +3275,7 @@ def admin_verify_prc(user_id):
     flash("PRC license marked as verified." if now_verified else "PRC license verification removed.")
     if now_verified:
         email_staff_if_fully_verified(user_id)
-    return redirect(url_for("admin_dashboard"))
+    return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
 
 @app.route("/admin/dashboard")
@@ -2944,130 +3284,428 @@ def admin_dashboard():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
 
-    # p.* includes permit_photo and fda_license_number
-    cur.execute("""
-        SELECT p.*,
-            (SELECT COUNT(*) FROM pharmacy_medicines pm WHERE pm.pharmacy_id = p.pharmacy_id) AS listing_count,
-            (SELECT COUNT(*) FROM pharmacy_users pu WHERE pu.pharmacy_id = p.pharmacy_id) AS staff_count
-        FROM pharmacies p
-        WHERE p.is_deleted = FALSE
-        ORDER BY p.is_verified ASC, p.created_at DESC
-    """)
-    pharmacies = cur.fetchall()
+    # first name for "Welcome, ...!" (uses the full_name column added for Settings)
+    cur.execute("SELECT full_name FROM admins WHERE admin_id = %s", (session["admin_id"],))
+    me = cur.fetchone() or {}
+    admin_name = (me.get("full_name") or "").split(" ")[0] or "Admin"
 
+    # every pharmacy that got customer stock answers in the window
     cur.execute("""
-        SELECT pharmacy_id, name, address, rejection_reason
-        FROM pharmacies
-        WHERE is_deleted = TRUE
-        ORDER BY name
-    """)
-    removed_pharmacies = cur.fetchall()
-
-    cur.execute("""
-        SELECT r.review_id, r.rating, r.comment, r.created_at,
-               c.full_name, c.email,
-               p.name AS pharmacy_name, p.pharmacy_id
-        FROM reviews r
-        JOIN customers c ON r.customer_id = c.customer_id
-        JOIN pharmacies p ON r.pharmacy_id = p.pharmacy_id
-        WHERE r.is_deleted = FALSE
-        ORDER BY r.created_at DESC
-        LIMIT 50
-    """)
-    reviews = cur.fetchall()
-
-    cur.execute("""
-        SELECT r.review_id, r.rating, r.comment, r.created_at,
-               c.full_name, c.email,
-               p.name AS pharmacy_name
-        FROM reviews r
-        JOIN customers c ON r.customer_id = c.customer_id
-        JOIN pharmacies p ON r.pharmacy_id = p.pharmacy_id
-        WHERE r.is_deleted = TRUE
-        ORDER BY r.created_at DESC
-        LIMIT 50
-    """)
-    removed_reviews = cur.fetchall()
-
-    cur.execute("""
-        SELECT rp.report_id, rp.reason, rp.comment, rp.created_at,
-               c.full_name, c.email,
-               p.pharmacy_id, p.name AS pharmacy_name
-        FROM reports rp
-        JOIN customers c ON rp.customer_id = c.customer_id
-        JOIN pharmacies p ON rp.target_id = p.pharmacy_id
-        WHERE rp.target_type = 'pharmacy' AND rp.status = 'pending'
-        ORDER BY rp.created_at DESC
-    """)
-    pharmacy_reports = cur.fetchall()
-
-    cur.execute("""
-        SELECT rp.report_id, rp.reason, rp.comment, rp.created_at,
-               c.full_name, c.email,
-               r.review_id, r.comment AS review_comment, r.rating,
-               p2.pharmacy_id, p2.name AS pharmacy_name
-        FROM reports rp
-        JOIN customers c ON rp.customer_id = c.customer_id
-        JOIN reviews r ON rp.target_id = r.review_id
-        JOIN pharmacies p2 ON r.pharmacy_id = p2.pharmacy_id
-        WHERE rp.target_type = 'review' AND rp.status = 'pending'
-        ORDER BY rp.created_at DESC
-    """)
-    review_reports = cur.fetchall()
-
-    for rep in pharmacy_reports + review_reports:
-        rep["ref"] = report_reference(rep["report_id"], rep["created_at"])
-
-    # staff who signed up with a PRC license; unverified ones first
-    cur.execute("""
-        SELECT u.user_id, u.username, u.email, u.status,
-               u.prc_full_name, u.prc_license_number, u.prc_license_photo, u.prc_verified_at,
-               p.pharmacy_id, p.name AS pharmacy_name
-        FROM pharmacy_users u
-        JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
-        WHERE u.role = 'staff' AND u.prc_license_number IS NOT NULL AND p.is_deleted = FALSE
-        ORDER BY (u.prc_verified_at IS NOT NULL), u.user_id DESC
-        LIMIT 100
-    """)
-    staff_prc = cur.fetchall()
+        SELECT p.pharmacy_id, p.name, COUNT(*) AS total,
+               SUM(sc.was_in_stock <> sc.listed_in_stock) AS wrong
+        FROM stock_confirmations sc
+        JOIN pharmacies p ON p.pharmacy_id = sc.pharmacy_id
+        WHERE p.is_deleted = FALSE AND sc.created_at >= NOW() - INTERVAL %s DAY
+        GROUP BY p.pharmacy_id, p.name
+    """, (FLAG_WINDOW_DAYS,))
+    accuracy = cur.fetchall()
     cur.close()
     conn.close()
 
+    for row in accuracy:
+        row["wrong"] = int(row["wrong"] or 0)
+        row["rate"] = row["wrong"] / row["total"]
+        row["flagged"] = row["total"] >= FLAG_MIN_ANSWERS and row["rate"] >= FLAG_MISMATCH_RATE
+    # flagged first, then worst rate, then most answers
+    accuracy.sort(key=lambda r: (not r["flagged"], -r["rate"], -r["total"]))
+
     return render_template(
         "admin_dashboard.html",
-        staff_prc=staff_prc,
-        pharmacies=pharmacies,
-        removed_pharmacies=removed_pharmacies,
-        reviews=reviews,
-        removed_reviews=removed_reviews,
-        pharmacy_reports=pharmacy_reports,
-        review_reports=review_reports
+        admin_name=admin_name,
+        sample_count=len(accuracy),
+        answers_total=sum(r["total"] for r in accuracy),
+        answers_wrong=sum(r["wrong"] for r in accuracy),
+        flagged_count=sum(1 for r in accuracy if r["flagged"]),
+        accuracy=accuracy,
+        flag_min_answers=FLAG_MIN_ANSWERS,
+        flag_pct=round(FLAG_MISMATCH_RATE * 100),
+        flag_days=FLAG_WINDOW_DAYS,
     )
 
-@app.route("/admin/report/<int:report_id>/dismiss", methods=["POST"])
+@app.route("/admin/verification")
 @admin_login_required
-def admin_dismiss_report(report_id):
+def admin_verification():
+    tab = request.args.get("tab", "pending")
+    if tab not in ("pending", "reviewed", "prc"):
+        tab = "pending"
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+
+    cur.execute("""
+        SELECT
+          COALESCE(SUM(is_deleted = FALSE AND is_verified = 0), 0) AS awaiting,
+          COALESCE(SUM(is_deleted = FALSE AND is_verified = 0 AND created_at >= CURDATE()), 0) AS today,
+          COALESCE(SUM(is_deleted = FALSE AND is_verified = 1), 0) AS verified
+        FROM pharmacies
+    """)
+    stats = cur.fetchone()
+
+    resub_sql = """EXISTS (SELECT 1 FROM activity_log l
+                           WHERE l.action = 'resubmitted' AND l.target_type = 'pharmacy'
+                             AND l.target_id = p.pharmacy_id)"""
+    cur.execute(f"""
+        SELECT COUNT(*) AS n FROM pharmacies p
+        WHERE p.is_deleted = FALSE AND p.is_verified = 0 AND {resub_sql}
+    """)
+    stats["resubmissions"] = cur.fetchone()["n"]
+
+    cur.execute("""
+        SELECT COUNT(*) AS n FROM pharmacy_users u
+        JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+        WHERE u.role = 'staff' AND u.prc_license_number IS NOT NULL
+          AND u.prc_verified_at IS NULL AND p.is_deleted = FALSE
+    """)
+    stats["prc_waiting"] = cur.fetchone()["n"]
+
+    apps, selected, staff_prc = [], None, []
+
+    if tab == "prc":
+        cur.execute("""
+            SELECT u.user_id, u.username, u.email, u.status,
+                   u.prc_full_name, u.prc_license_number, u.prc_license_photo, u.prc_verified_at,
+                   p.pharmacy_id, p.name AS pharmacy_name
+            FROM pharmacy_users u
+            JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+            WHERE u.role = 'staff' AND u.prc_license_number IS NOT NULL AND p.is_deleted = FALSE
+            ORDER BY (u.prc_verified_at IS NOT NULL), u.user_id DESC
+            LIMIT 100
+        """)
+        staff_prc = cur.fetchall()
+    else:
+        if tab == "pending":
+            where = "p.is_deleted = FALSE AND p.is_verified = 0"
+        else:
+            where = ("(p.is_deleted = FALSE AND p.is_verified = 1) "
+                     "OR (p.is_deleted = TRUE AND p.rejection_reason IS NOT NULL)")
+        cur.execute(f"""
+            SELECT p.pharmacy_id, p.name, p.address, p.contact_number, p.fda_license_number,
+                   p.permit_photo, p.is_verified, p.is_deleted, p.rejection_reason, p.created_at,
+                   u.username AS owner_name, u.email AS owner_email,
+                   {resub_sql} AS resubmitted
+            FROM pharmacies p
+            LEFT JOIN pharmacy_users u ON u.pharmacy_id = p.pharmacy_id AND u.role = 'owner'
+            WHERE {where}
+            ORDER BY p.created_at DESC
+            LIMIT 50
+        """)
+        apps = cur.fetchall()
+        for a in apps:
+            if a["is_deleted"]:
+                a["state"] = "rejected"
+            elif a["is_verified"]:
+                a["state"] = "verified"
+            else:
+                a["state"] = "resubmitted" if a["resubmitted"] else "pending"
+        selected_id = request.args.get("id", type=int)
+        selected = next((a for a in apps if a["pharmacy_id"] == selected_id), apps[0] if apps else None)
+
+    cur.close()
+    conn.close()
+    return render_template("admin_verification.html", tab=tab, stats=stats,
+                           apps=apps, selected=selected, staff_prc=staff_prc)
+
+
+REPORTS_PER_PAGE = 10
+OPEN_REPORT_STATUSES = ("pending", "in_review")
+REPORT_STATUS_LABELS = {"pending": "Pending", "in_review": "In review",
+                        "resolved": "Actioned", "dismissed": "Dismissed"}
+
+
+def short_name(full_name, email):
+    """'Dana Ramos' -> 'D. Ramos' (falls back to the part of the email before the @)."""
+    parts = (full_name or "").split()
+    if not parts:
+        return (email or "Someone").split("@")[0]
+    return parts[0] if len(parts) == 1 else f"{parts[0][0]}. {parts[-1]}"
+
+
+def friendly_date(dt):
+    today = datetime.now().date()
+    if dt.date() == today:
+        return "Today"
+    if dt.date() == today - timedelta(days=1):
+        return "Yesterday"
+    return dt.strftime("%b %d")
+
+
+@app.route("/admin/reports")
+@admin_login_required
+def admin_reports():
+    show = "closed" if request.args.get("show") == "closed" else "open"
+    statuses = OPEN_REPORT_STATUSES if show == "open" else ("resolved", "dismissed")
+    ph = ",".join(["%s"] * len(statuses))
+    page = max(request.args.get("page", 1, type=int), 1)
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute(f"SELECT COUNT(*) AS n FROM reports WHERE status IN ({ph})", statuses)
+    total = cur.fetchone()["n"]
+    pages = max(1, math.ceil(total / REPORTS_PER_PAGE))
+    page = min(page, pages)
+
+    cur.execute(f"""
+        SELECT rp.report_id, rp.target_type, rp.reason, rp.status, rp.created_at,
+               c.full_name, c.email,
+               COALESCE(p.name, rvp.name) AS pharmacy_name
+        FROM reports rp
+        LEFT JOIN customers c ON c.customer_id = rp.customer_id
+        LEFT JOIN pharmacies p  ON rp.target_type = 'pharmacy' AND p.pharmacy_id = rp.target_id
+        LEFT JOIN reviews rv    ON rp.target_type = 'review'   AND rv.review_id = rp.target_id
+        LEFT JOIN pharmacies rvp ON rvp.pharmacy_id = rv.pharmacy_id
+        WHERE rp.status IN ({ph})
+        ORDER BY (rp.status = 'pending') DESC, rp.created_at DESC
+        LIMIT %s OFFSET %s
+    """, list(statuses) + [REPORTS_PER_PAGE, (page - 1) * REPORTS_PER_PAGE])
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    for r in rows:
+        r["kind"] = "Review" if r["target_type"] == "review" else "Listing"
+        r["by"] = short_name(r["full_name"], r["email"])
+        r["when"] = friendly_date(r["created_at"])
+        r["ref"] = report_reference(r["report_id"], r["created_at"])
+        r["status_label"] = REPORT_STATUS_LABELS.get(r["status"], r["status"])
+
+    first = (page - 1) * REPORTS_PER_PAGE + 1
+    return render_template(
+        "admin_reports.html",
+        rows=rows, show=show, total=total, page=page, pages=pages,
+        range_start=first if rows else 0, range_end=first + len(rows) - 1,
+        prev_url=page_url(page - 1) if page > 1 else None,
+        next_url=page_url(page + 1) if page < pages else None,
+    )
+
+
+@app.route("/admin/report/<int:report_id>/open", methods=["POST"])
+@admin_login_required
+def admin_report_open(report_id):
+    """Marks a pending report 'in review', then sends the admin to where they can act on it."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT created_at FROM reports WHERE report_id = %s", (report_id,))
     found = cur.fetchone()
-    ref = report_reference(report_id, found[0] if found else None)
-    # only a pending report can be dismissed, so a double click can't email the reporter twice
-    cur.execute("UPDATE reports SET status = 'dismissed' WHERE report_id = %s AND status = 'pending'", (report_id,))
-    changed = cur.rowcount
-    if changed:
-        log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report", target_id=report_id,
-                  detail=ref)
+    if not found:
+        cur.close()
+        conn.close()
+        abort(404)
+    cur.execute("UPDATE reports SET status = 'in_review' WHERE report_id = %s AND status = 'pending'",
+                (report_id,))
+    if cur.rowcount:
+        log_event(cur, "report", "report_in_review", admin_actor(), target_type="report",
+                  target_id=report_id, detail=report_reference(report_id, found[0]))
     conn.commit()
     cur.close()
     conn.close()
 
-    if changed:
-        email_reporters_of_outcome([report_id], "dismissed")
-        flash(f"Report {ref} dismissed.")
+    return redirect(url_for("admin_moderation", report=report_id))
+
+MOD_TABS = ("queue", "disputed", "activity", "removed")
+
+def first_name_initial(full_name, email):
+    """'Mark Dela Cruz' -> 'Mark C.' (falls back to the part of the email before the @)."""
+    parts = (full_name or "").split()
+    if not parts:
+        return (email or "Someone").split("@")[0]
+    return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1][0]}."
+
+
+def load_report_detail(cur, report_id):
+    """Everything the Moderation side panel needs for one report (cur must be a dict cursor)."""
+    cur.execute("""
+        SELECT rp.report_id, rp.target_type, rp.target_id, rp.reason, rp.comment, rp.status,
+               rp.created_at, rp.moderation_note, c.full_name, c.email
+        FROM reports rp
+        LEFT JOIN customers c ON c.customer_id = rp.customer_id
+        WHERE rp.report_id = %s
+    """, (report_id,))
+    rp = cur.fetchone()
+    if not rp:
+        return None
+
+    rp["ref"] = report_reference(rp["report_id"], rp["created_at"])
+    rp["status_label"] = REPORT_STATUS_LABELS.get(rp["status"], rp["status"])
+    rp["is_open"] = rp["status"] in OPEN_REPORT_STATUSES
+    rp["kind"] = "Review" if rp["target_type"] == "review" else "Listing"
+    rp["by"] = short_name(rp["full_name"], rp["email"])
+
+    if rp["target_type"] == "review":
+        cur.execute("""
+            SELECT r.review_id, r.rating, r.comment, r.created_at, r.is_deleted,
+                   p.pharmacy_id, p.name AS pharmacy_name, c.full_name, c.email
+            FROM reviews r
+            JOIN pharmacies p ON p.pharmacy_id = r.pharmacy_id
+            LEFT JOIN customers c ON c.customer_id = r.customer_id
+            WHERE r.review_id = %s
+        """, (rp["target_id"],))
+        t = cur.fetchone()
+        if t:
+            t["author"] = first_name_initial(t["full_name"], t["email"])
     else:
+        cur.execute("""
+            SELECT pharmacy_id, name AS pharmacy_name, address, is_verified, is_deleted
+            FROM pharmacies WHERE pharmacy_id = %s
+        """, (rp["target_id"],))
+        t = cur.fetchone()
+    rp["target"] = t
+    return rp
+
+
+@app.route("/admin/moderation")
+@admin_login_required
+def admin_moderation():
+    tab = request.args.get("tab", "queue")
+    if tab not in MOD_TABS:
+        tab = "queue"
+
+    ph = ",".join(["%s"] * len(OPEN_REPORT_STATUSES))
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+
+    cur.execute(f"""
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(target_type = 'review'), 0)   AS reviews,
+               COALESCE(SUM(target_type = 'pharmacy'), 0) AS listings
+        FROM reports WHERE status IN ({ph})
+    """, OPEN_REPORT_STATUSES)
+    open_counts = {k: int(v) for k, v in cur.fetchone().items()}
+
+    rows, detail, selected_id = [], None, None
+    if tab == "queue":
+        cur.execute(f"""
+            SELECT rp.report_id, rp.target_type, rp.reason, rp.status, rp.created_at,
+                   c.full_name, c.email,
+                   COALESCE(p.name, rvp.name) AS pharmacy_name
+            FROM reports rp
+            LEFT JOIN customers c   ON c.customer_id = rp.customer_id
+            LEFT JOIN pharmacies p  ON rp.target_type = 'pharmacy' AND p.pharmacy_id = rp.target_id
+            LEFT JOIN reviews rv    ON rp.target_type = 'review'   AND rv.review_id = rp.target_id
+            LEFT JOIN pharmacies rvp ON rvp.pharmacy_id = rv.pharmacy_id
+            WHERE rp.status IN ({ph})
+            ORDER BY (rp.status = 'pending') DESC, rp.created_at DESC
+            LIMIT 10
+        """, OPEN_REPORT_STATUSES)
+        rows = cur.fetchall()
+        for r in rows:
+            r["kind"] = "Review" if r["target_type"] == "review" else "Listing"
+            r["by"] = short_name(r["full_name"], r["email"])
+            r["when"] = friendly_date(r["created_at"])
+            r["status_label"] = REPORT_STATUS_LABELS.get(r["status"], r["status"])
+
+        selected_id = request.args.get("report", type=int) or (rows[0]["report_id"] if rows else None)
+        if selected_id:
+            detail = load_report_detail(cur, selected_id)
+
+    removed_pharmacies, removed_reviews = [], []
+    if tab == "removed":
+        # rejected applications (rejection_reason set) live under Verification > Reviewed
+        cur.execute("""
+            SELECT pharmacy_id, name, address FROM pharmacies
+            WHERE is_deleted = TRUE AND rejection_reason IS NULL
+            ORDER BY name
+        """)
+        removed_pharmacies = cur.fetchall()
+        cur.execute("""
+            SELECT r.review_id, r.rating, r.comment, r.created_at,
+                   c.full_name, c.email, p.name AS pharmacy_name
+            FROM reviews r
+            JOIN customers c ON r.customer_id = c.customer_id
+            JOIN pharmacies p ON r.pharmacy_id = p.pharmacy_id
+            WHERE r.is_deleted = TRUE
+            ORDER BY r.created_at DESC
+            LIMIT 50
+        """)
+        removed_reviews = cur.fetchall()
+        for rv in removed_reviews:
+            rv["author"] = first_name_initial(rv["full_name"], rv["email"])
+    cur.close()
+    conn.close()
+
+    disputed = get_disputed()
+    flagged = get_flagged_pharmacies()
+    for f in flagged:
+        f["wrong"] = int(f["wrong"] or 0)
+        f["rate"] = f["wrong"] / f["total"]
+
+    activity = query_log(ADMIN_LOG_CATEGORIES)["rows"][:15] if tab == "activity" else []
+
+    return render_template(
+        "admin_moderation.html",
+        tab=tab, open_counts=open_counts, rows=rows, detail=detail, selected_id=selected_id,
+        disputed=disputed, flagged=flagged, activity=activity,
+        flag_days=FLAG_WINDOW_DAYS, flag_min_answers=FLAG_MIN_ANSWERS,
+        flag_pct=round(FLAG_MISMATCH_RATE * 100),
+        dispute_min=DISPUTE_MIN_MISMATCHES, confirm_days=CONFIRM_WINDOW_DAYS,
+        removed_pharmacies=removed_pharmacies, removed_reviews=removed_reviews,
+    )
+
+@app.route("/admin/report/<int:report_id>/resolve", methods=["POST"])
+@admin_login_required
+def admin_report_resolve(report_id):
+    """One handler for the Moderation panel buttons: remove / mark actioned / dismiss."""
+    action = request.form.get("action")
+    note = request.form.get("note", "").strip()[:500]
+    if action not in ("remove", "resolve", "dismiss"):
+        abort(400)
+
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT target_type, target_id, status, created_at FROM reports WHERE report_id = %s",
+                (report_id,))
+    rep = cur.fetchone()
+    if not rep:
+        cur.close()
+        conn.close()
+        abort(404)
+
+    target_type, target_id, status, created_at = rep
+    ref = report_reference(report_id, created_at)
+    if status not in OPEN_REPORT_STATUSES:
+        cur.close()
+        conn.close()
         flash("That report was already handled.")
-    return redirect(url_for("admin_dashboard"))
+        return redirect(url_for("admin_moderation"))
+
+    if action == "dismiss":
+        cur.execute("UPDATE reports SET status = 'dismissed' WHERE report_id = %s", (report_id,))
+        log_event(cur, "report", "report_dismissed", admin_actor(), target_type="report",
+                  target_id=report_id, detail=ref)
+        report_ids, outcome, message = [report_id], "dismissed", f"Report {ref} dismissed."
+
+    elif action == "resolve":
+        cur.execute("UPDATE reports SET status = 'resolved' WHERE report_id = %s", (report_id,))
+        log_event(cur, "report", "report_actioned", admin_actor(), target_type="report",
+                  target_id=report_id, detail=note or ref)
+        report_ids, outcome, message = [report_id], "action_taken", f"Report {ref} marked as actioned."
+
+    else:  # remove
+        if target_type == "review":
+            cur.execute("SELECT pharmacy_id FROM reviews WHERE review_id = %s", (target_id,))
+            row = cur.fetchone()
+            cur.execute("UPDATE reviews SET is_deleted = TRUE WHERE review_id = %s", (target_id,))
+            log_event(cur, "moderation", "remove_review", admin_actor(),
+                      pharmacy_id=row[0] if row else None, target_type="review",
+                      target_id=target_id, detail=note or ref)
+            message = "Review removed. Reporters have been notified."
+        else:
+            cur.execute("UPDATE pharmacies SET is_deleted = TRUE WHERE pharmacy_id = %s", (target_id,))
+            log_event(cur, "moderation", "remove_pharmacy", admin_actor(), pharmacy_id=target_id,
+                      target_type="pharmacy", target_id=target_id, detail=note or ref)
+            message = "Pharmacy removed. Reporters have been notified."
+        report_ids = close_pending_reports(cur, target_type, target_id)
+        outcome = "action_taken"
+
+    if report_ids and note:
+        ph = ",".join(["%s"] * len(report_ids))
+        cur.execute(f"UPDATE reports SET moderation_note = %s WHERE report_id IN ({ph})",
+                    [note] + list(report_ids))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    email_reporters_of_outcome(report_ids, outcome)
+    flash(message)
+    return redirect(url_for("admin_moderation"))
 
 
 @app.route("/admin/pharmacy/<int:pharmacy_id>/verify", methods=["POST"])
@@ -3089,7 +3727,7 @@ def admin_verify_pharmacy(pharmacy_id):
     cur.close()
     conn.close()
     flash("Pharmacy verification status updated.")
-    return redirect(url_for("admin_dashboard"))
+    return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
 
 @app.route("/admin/pharmacy/<int:pharmacy_id>/reject", methods=["POST"])
@@ -3098,7 +3736,7 @@ def admin_reject_pharmacy(pharmacy_id):
     reason = request.form.get("reason", "").strip()[:500]
     if not reason:
         flash("Please write a reason so the owner knows what to fix.")
-        return redirect(url_for("admin_dashboard"))
+        return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
     conn = get_connection()
     cur = conn.cursor()
@@ -3114,25 +3752,7 @@ def admin_reject_pharmacy(pharmacy_id):
     conn.close()
     email_reporters_of_outcome(report_ids, "action_taken")
     flash("Pharmacy rejected. The owner will see your reason and can resubmit.")
-    return redirect(url_for("admin_dashboard"))
-
-
-@app.route("/admin/pharmacy/<int:pharmacy_id>/delete", methods=["POST"])
-@admin_login_required
-def admin_delete_pharmacy(pharmacy_id):
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("UPDATE pharmacies SET is_deleted = TRUE WHERE pharmacy_id = %s", (pharmacy_id,))
-    report_ids = close_pending_reports(cur, "pharmacy", pharmacy_id)
-    log_event(cur, "moderation", "remove_pharmacy", admin_actor(),
-            pharmacy_id=pharmacy_id, target_type="pharmacy", target_id=pharmacy_id)
-    conn.commit()
-    cur.close()
-    conn.close()
-    email_reporters_of_outcome(report_ids, "action_taken")
-    flash("Pharmacy removed. It can be restored from the removed list below.")
-    return redirect(url_for("admin_dashboard"))
-
+    return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
 @app.route("/admin/pharmacy/<int:pharmacy_id>/restore", methods=["POST"])
 @admin_login_required
@@ -3149,26 +3769,8 @@ def admin_restore_pharmacy(pharmacy_id):
     cur.close()
     conn.close()
     flash("Pharmacy restored.")
-    return redirect(url_for("admin_dashboard"))
 
-
-@app.route("/admin/review/<int:review_id>/delete", methods=["POST"])
-@admin_login_required
-def admin_delete_review(review_id):
-    conn = get_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT pharmacy_id FROM reviews WHERE review_id = %s", (review_id,))
-    row = cur.fetchone()
-    cur.execute("UPDATE reviews SET is_deleted = TRUE WHERE review_id = %s", (review_id,))
-    report_ids = close_pending_reports(cur, "review", review_id)
-    log_event(cur, "moderation", "remove_review", admin_actor(),
-            pharmacy_id=row[0] if row else None, target_type="review", target_id=review_id)
-    conn.commit()
-    cur.close()
-    conn.close()
-    email_reporters_of_outcome(report_ids, "action_taken")
-    flash("Review removed. It can be restored from the removed list below.")
-    return redirect(url_for("admin_dashboard"))
+    return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
 
 @app.route("/admin/review/<int:review_id>/restore", methods=["POST"])
@@ -3185,24 +3787,29 @@ def admin_restore_review(review_id):
     cur.close()
     conn.close()
     flash("Review restored.")
-    return redirect(url_for("admin_dashboard"))
+
+    return redirect(safe_next(request.form.get("next"), url_for("admin_dashboard")))
 
 
 @app.route("/admin/activity")
 @admin_login_required
 def admin_activity():
     data = query_log(ADMIN_LOG_CATEGORIES)
-    return render_template("activity_log.html", is_admin=True, categories=ADMIN_LOG_CATEGORIES, **data)
+    return render_template("admin_activity.html", categories=ADMIN_LOG_CATEGORIES, **data)
 
 def get_disputed(pharmacy_id=None):
     """Listings where recent customer answers disagreed with the listed stock status.
     Only answers given after the last listing update count, so updating a listing clears it."""
     sql = """
         SELECT p.pharmacy_id, p.name AS pharmacy_name,
-               m.medicine_id, m.name AS medicine_name,
+               m.medicine_id, m.name AS medicine_name, m.strength, m.dosage_form,
                pm.stock_qty,
+               pm.price,
                TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago,
+               TIMESTAMPDIFF(MINUTE, MAX(sc.created_at), NOW()) AS last_answer_minutes,
                SUM(sc.was_in_stock <> sc.listed_in_stock) AS mismatches,
+               SUM(sc.was_in_stock = 1) AS said_in,
+               SUM(sc.was_in_stock = 0) AS said_out,
                COUNT(*) AS answers
         FROM stock_confirmations sc
         JOIN pharmacy_medicines pm ON pm.pharmacy_id = sc.pharmacy_id AND pm.medicine_id = sc.medicine_id
@@ -3217,7 +3824,8 @@ def get_disputed(pharmacy_id=None):
         sql += " AND sc.pharmacy_id = %s"
         params.append(pharmacy_id)
     sql += """
-        GROUP BY p.pharmacy_id, p.name, m.medicine_id, m.name, pm.stock_qty, pm.last_updated
+        GROUP BY p.pharmacy_id, p.name, m.medicine_id, m.name, m.strength, m.dosage_form,
+                 pm.stock_qty, pm.price, pm.last_updated
         HAVING mismatches >= %s
         ORDER BY mismatches DESC
     """
@@ -3251,19 +3859,12 @@ def get_flagged_pharmacies():
     return rows
 
 
-@app.route("/staff/disputed")
-@staff_login_required
-def staff_disputed():
-    return render_template("disputed.html", rows=get_disputed(session["staff_pharmacy_id"]),
-                            flagged=[], is_admin=False, days=CONFIRM_WINDOW_DAYS)
 
 
 @app.route("/admin/disputed")
 @admin_login_required
 def admin_disputed():
-    return render_template("disputed.html", rows=get_disputed(),
-                            flagged=get_flagged_pharmacies(), is_admin=True,
-                            days=CONFIRM_WINDOW_DAYS, flag_days=FLAG_WINDOW_DAYS)
+    return redirect(url_for("admin_moderation", tab="disputed"))
 
 @app.route("/forgot-password/<account_type>", methods=["GET", "POST"])
 @limiter.limit(LIMIT_RESET, methods=["POST"])
@@ -3313,7 +3914,8 @@ def forgot_password(account_type):
         flash("If that email is registered, we've sent a reset link. It expires in 1 hour.")
         return redirect(url_for(LOGIN_ENDPOINTS[account_type]))
 
-    return render_template("forgot_password.html", account_type=account_type)
+    template = "admin_forgot_password.html" if account_type == "admin" else "forgot_password.html"
+    return render_template(template, account_type=account_type)
 
 @app.route("/verify-email/<token>")
 @limiter.limit(LIMIT_VERIFY)
@@ -3422,6 +4024,842 @@ def reset_password(token):
     cur.close()
     conn.close()
     return render_template("reset_password.html")
+
+
+# ===== staff workspace routes (merged from staff_routes_patch.py) =====
+
+STALE_DAYS = 30            # a listing not touched for this long shows under "Needs Attention"
+INVENTORY_PER_PAGE = 10
+
+
+# ---------- small helpers ----------
+
+@app.template_filter("stamp")
+def stamp(dt):
+    """datetime -> 'Today 9:40 AM' / 'Oct 27, 9:00 AM'."""
+    if not dt:
+        return ""
+    t = dt.strftime("%I:%M %p").lstrip("0")
+    if dt.date() == datetime.now().date():
+        return f"Today {t}"
+    return f"{dt.strftime('%b %d')}, {t}"
+
+
+@app.context_processor
+def inject_staff_shell():
+    """Gives staff_base.html a lazy staff_shell() so the queries only run on staff pages."""
+    def staff_shell():
+        if "staff_id" not in session:
+            return None
+        cached = g.get("staff_shell_data")
+        if cached is not None:
+            return cached
+        pharmacy_id = session.get("staff_pharmacy_id")
+        conn = get_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT name, address, is_verified FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
+        ph = cur.fetchone() or {}
+        pending = 0
+        if session.get("staff_role") == "owner":
+            cur.execute("SELECT COUNT(*) AS n FROM pharmacy_users WHERE pharmacy_id = %s AND status = 'pending'",
+                        (pharmacy_id,))
+            pending = cur.fetchone()["n"]
+        cur.close()
+        conn.close()
+        disputed = len(get_disputed(pharmacy_id))
+        data = {"name": ph.get("name", ""), "address": ph.get("address", ""),
+                "is_verified": bool(ph.get("is_verified")), "pending": pending,
+                "disputed": disputed, "alerts": pending + disputed}
+        g.staff_shell_data = data
+        return data
+    return {"staff_shell": staff_shell}
+
+
+# ---------- dashboard ----------
+
+@app.route("/staff/dashboard")
+@staff_login_required
+def staff_dashboard():
+    pharmacy_id = session["staff_pharmacy_id"]
+    is_owner = session.get("staff_role") == "owner"
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+
+    cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
+    pharmacy = cur.fetchone()
+    if not pharmacy:
+        cur.execute(
+            "SELECT 1 AS rejected FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = TRUE AND rejection_reason IS NOT NULL",
+            (pharmacy_id,)
+        )
+        was_rejected = cur.fetchone()
+        cur.close()
+        conn.close()
+        if was_rejected and is_owner:
+            return redirect(url_for("staff_rejected"))
+        clear_staff_session()
+        flash("Your pharmacy is no longer registered on PharmaFind.")
+        return redirect(url_for("staff_login"))
+
+    cur.execute("""SELECT COUNT(*) AS listed,
+                          COALESCE(SUM(stock_qty > 0), 0) AS in_stock,
+                          COALESCE(SUM(stock_qty <= 0), 0) AS out_stock
+                   FROM pharmacy_medicines WHERE pharmacy_id = %s""", (pharmacy_id,))
+    stats = {k: int(v) for k, v in cur.fetchone().items()}
+
+    cur.execute("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM reviews WHERE pharmacy_id = %s AND is_deleted = FALSE",
+                (pharmacy_id,))
+    rv = cur.fetchone()
+    rating_count = rv["n"]
+    rating_avg = round(float(rv["avg"]), 1) if rv["avg"] is not None else None
+
+    cur.execute("""
+        SELECT m.medicine_id, m.name, pm.stock_qty
+        FROM pharmacy_medicines pm JOIN medicines m ON m.medicine_id = pm.medicine_id
+        WHERE pm.pharmacy_id = %s AND (pm.stock_qty <= 0 OR pm.last_updated < NOW() - INTERVAL %s DAY)
+        ORDER BY (pm.stock_qty <= 0) DESC, pm.last_updated ASC
+        LIMIT 8
+    """, (pharmacy_id, STALE_DAYS))
+    needs = cur.fetchall()
+
+    staff_summary = None
+    if is_owner:
+        cur.execute("""SELECT username, status FROM pharmacy_users
+                       WHERE pharmacy_id = %s AND role = 'staff' AND status IN ('approved', 'pending')
+                       ORDER BY username""", (pharmacy_id,))
+        people = cur.fetchall()
+        staff_summary = {"approved": sum(1 for p in people if p["status"] == "approved"),
+                         "pending": [p["username"] for p in people if p["status"] == "pending"]}
+
+    cur.execute("""SELECT category, action, actor_name, detail, created_at FROM activity_log
+                   WHERE pharmacy_id = %s ORDER BY created_at DESC, log_id DESC LIMIT 6""", (pharmacy_id,))
+    log_rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    disputed = get_disputed(pharmacy_id)
+    attention = [{"name": d["medicine_name"], "reason": "Customers reported different stock",
+                  "label": "Review", "href": url_for("staff_disputed")} for d in disputed[:3]]
+    disputed_ids = {d["medicine_id"] for d in disputed}
+    for n in needs:
+        if n["medicine_id"] in disputed_ids:
+            continue
+        attention.append({
+            "name": n["name"],
+            "reason": "Marked out of stock" if n["stock_qty"] <= 0 else "Not updated in a while",
+            "label": "Update",
+            "href": url_for("staff_inventory", q=n["name"]),
+        })
+    attention = attention[:5]
+
+    activity = []
+    for r in log_rows:
+        detail = r["detail"] or ""
+        # inventory rows look like "Biogesic: ₱4.50 → ₱5.00, stock 120 → 100"
+        target, sep, rest = detail.partition(": ")
+        if not sep:
+            target, rest = "", detail
+        activity.append({
+            "title": f"{r['category'].capitalize()} · {r['action'].replace('_', ' ').capitalize()}",
+            "target": target,
+            "detail": rest,
+            "actor": r["actor_name"] or "—",
+            "when": stamp(r["created_at"]),
+        })
+
+    checks = [("contact number", bool(pharmacy["contact_number"])),
+              ("address", bool(pharmacy["address"])),
+              ("opening hours", pharmacy["opening_time"] is not None),
+              ("description", bool((pharmacy["description"] or "").strip())),
+              ("cover image", bool(pharmacy["cover"]))]
+    essentials = {"ready": sum(1 for _, ok in checks if ok), "total": len(checks),
+                  "missing": [label for label, ok in checks if not ok]}
+
+    return render_template(
+        "staff_dashboard.html",
+        pharmacy=pharmacy, is_owner=is_owner, stats=stats,
+        disputed_count=len(disputed), rating_avg=rating_avg, rating_count=rating_count,
+        attention=attention, staff_summary=staff_summary, activity=activity, essentials=essentials,
+    )
+
+
+# ---------- inventory ----------
+
+@app.route("/staff/inventory")
+@staff_login_required
+def staff_inventory():
+    pharmacy_id = session["staff_pharmacy_id"]
+    form_state = session.pop("inv_form", None)
+    if form_state and form_state.get("mode") == "edit" and form_state.get("medicine_id"):
+        form_state["action"] = url_for("update_medicine_listing", pharmacy_id=pharmacy_id,
+                                        medicine_id=form_state["medicine_id"])
+        form_state["id"] = "PF-%03d" % form_state["medicine_id"]
+    status = request.args.get("status") or request.args.get("tab", "")   # old ?tab= links still work
+    if status not in ("in", "out", "disputed"):
+        status = ""
+    q = request.args.get("q", "").strip()[:100]
+    category = request.args.get("category", "")
+    if category not in ("otc", "rx"):
+        category = ""
+    page = max(request.args.get("page", 1, type=int), 1)
+
+    disputed_ids = {d["medicine_id"] for d in get_disputed(pharmacy_id)}
+
+    where, params = ["pm.pharmacy_id = %s"], [pharmacy_id]
+    for w in term_words(q):
+        where.append("(m.name LIKE %s OR m.generic_name LIKE %s)")
+        params += [like_pattern(w)] * 2
+    if category:
+        where.append("m.is_prescription = %s")
+        params.append(category == "rx")
+    if status == "out":
+        where.append("pm.stock_qty <= 0")
+    elif status == "in":
+        where.append("pm.stock_qty > 0")
+        if disputed_ids:
+            where.append("m.medicine_id NOT IN (" + ",".join(["%s"] * len(disputed_ids)) + ")")
+            params += list(disputed_ids)
+    elif status == "disputed":
+        if disputed_ids:
+            where.append("m.medicine_id IN (" + ",".join(["%s"] * len(disputed_ids)) + ")")
+            params += list(disputed_ids)
+        else:
+            where.append("1 = 0")
+    base = ("FROM pharmacy_medicines pm JOIN medicines m ON m.medicine_id = pm.medicine_id WHERE "
+            + " AND ".join(where))
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT name FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
+    pharmacy_name = (cur.fetchone() or {}).get("name", "")
+
+    cur.execute("""SELECT COUNT(*) AS total, COALESCE(SUM(stock_qty <= 0), 0) AS out_n
+                   FROM pharmacy_medicines WHERE pharmacy_id = %s""", (pharmacy_id,))
+    c = cur.fetchone()
+    counts = {"total": c["total"], "out": int(c["out_n"]), "disputed": len(disputed_ids)}
+
+    cur.execute("SELECT COUNT(*) AS n " + base, params)
+    total = cur.fetchone()["n"]
+    pages = max(1, math.ceil(total / INVENTORY_PER_PAGE))
+    page = min(page, pages)
+
+    cur.execute(
+        """SELECT m.medicine_id, m.name, m.generic_name, m.strength, m.dosage_form, m.is_prescription,
+                pm.price, pm.stock_qty, pm.last_updated,
+                (SELECT COUNT(*) FROM pharmacy_medicines x
+                    WHERE x.medicine_id = m.medicine_id AND x.pharmacy_id <> pm.pharmacy_id) AS other_listings """
+        + base + " ORDER BY m.name, m.strength LIMIT %s OFFSET %s",
+        params + [INVENTORY_PER_PAGE, (page - 1) * INVENTORY_PER_PAGE]
+    )
+    rows = cur.fetchall()
+    for r in rows:
+        r["status"] = ("Disputed" if r["medicine_id"] in disputed_ids
+                       else "In stock" if r["stock_qty"] > 0 else "Out of stock")
+
+    cur.execute("""SELECT medicine_id, name FROM medicines
+                   WHERE medicine_id NOT IN (SELECT medicine_id FROM pharmacy_medicines WHERE pharmacy_id = %s)
+                   ORDER BY name LIMIT 500""", (pharmacy_id,))
+    unlisted_medicines = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    first = (page - 1) * INVENTORY_PER_PAGE + 1
+    return render_template(
+        "staff_inventory.html",
+        pharmacy_id=pharmacy_id, pharmacy_name=pharmacy_name, rows=rows, counts=counts, status=status,
+        f={"q": q, "category": category}, unlisted_medicines=unlisted_medicines,
+        total=total, page=page, pages=pages,
+        range_start=first if rows else 0, range_end=first + len(rows) - 1,
+        prev_url=page_url(page - 1) if page > 1 else None,
+        next_url=page_url(page + 1) if page < pages else None,
+        page_links=page_links(page, pages),
+        form_state=form_state, dosage_forms=list(DOSAGE_FORMS), dosage_units=DOSAGE_FORMS,
+    )
+
+@app.route("/staff/inventory/add", methods=["POST"])
+@staff_login_required
+def staff_inventory_add():
+    pharmacy_id = session["staff_pharmacy_id"]
+    v, errors = validate_medicine_form(request.form)
+    if errors:
+        return inventory_form_error("add", v, errors)
+
+    label = med_label(v["medicine_name"], v["strength"])
+    already = {"medicine_name": "That medicine is already in your inventory."}
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("""SELECT medicine_id FROM medicines
+                       WHERE name = %s AND strength = %s AND dosage_form = %s LIMIT 1""",
+                    (v["medicine_name"], v["strength"], v["dosage_form"]))
+        existing = cur.fetchone()
+        if existing:
+            medicine_id = existing["medicine_id"]
+            cur.execute("SELECT 1 FROM pharmacy_medicines WHERE pharmacy_id = %s AND medicine_id = %s",
+                        (pharmacy_id, medicine_id))
+            if cur.fetchone():
+                return inventory_form_error("add", v, already)
+        else:
+            cur.execute(
+                """INSERT INTO medicines (name, generic_name, strength, dosage_form, is_prescription)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (v["medicine_name"], v["generic_name"] or None, v["strength"], v["dosage_form"],
+                 v["category"] == "rx")
+            )
+            medicine_id = cur.lastrowid
+        cur.execute(
+            "INSERT INTO pharmacy_medicines (pharmacy_id, medicine_id, price, stock_qty) VALUES (%s, %s, %s, %s)",
+            (pharmacy_id, medicine_id, v["_price"], v["_stock"])
+        )
+        log_event(cur, "inventory", "listing_added", staff_actor(), pharmacy_id=pharmacy_id,
+                  target_type="medicine", target_id=medicine_id,
+                  detail=f"{label}: ₱{v['_price']:.2f}, stock {v['_stock']}")
+        conn.commit()
+    except mysql.connector.IntegrityError:
+        conn.rollback()
+        return inventory_form_error("add", v, already)
+    finally:
+        cur.close()
+        conn.close()
+    notify("info", f"{label} has been added to the inventory.")
+    return redirect(url_for("staff_inventory"))
+
+@app.route("/staff/inventory/remove/<int:medicine_id>", methods=["POST"])
+@staff_login_required
+def staff_inventory_remove(medicine_id):
+    pharmacy_id = session["staff_pharmacy_id"]
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT name FROM medicines WHERE medicine_id = %s", (medicine_id,))
+    med = cur.fetchone()
+    cur.execute("DELETE FROM pharmacy_medicines WHERE pharmacy_id = %s AND medicine_id = %s",
+                (pharmacy_id, medicine_id))
+    removed = cur.rowcount
+    if removed:
+        log_event(cur, "inventory", "listing_removed", staff_actor(), pharmacy_id=pharmacy_id,
+                  target_type="medicine", target_id=medicine_id, detail=med["name"] if med else None)
+    conn.commit()
+    cur.close()
+    conn.close()
+    if removed and med:
+        notify("error", "Medicine removed", f"{med['name']} no longer appears in this pharmacy's inventory.")
+    else:
+        notify("info", "That medicine was already removed.")
+    return redirect_back("staff_inventory")
+
+@app.route("/pharmacy/<int:pharmacy_id>/medicine/<int:medicine_id>/update", methods=["POST"])
+@staff_login_required
+def update_medicine_listing(pharmacy_id, medicine_id):
+    if session["staff_pharmacy_id"] != pharmacy_id:
+        notify("error", "You can only update listings for your own pharmacy.")
+        return redirect(url_for("staff_dashboard"))
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute(
+            """SELECT pm.price, pm.stock_qty, m.name, m.generic_name, m.strength, m.dosage_form, m.is_prescription,
+                      (SELECT COUNT(*) FROM pharmacy_medicines x
+                        WHERE x.medicine_id = m.medicine_id AND x.pharmacy_id <> pm.pharmacy_id) AS others
+               FROM pharmacy_medicines pm JOIN medicines m ON pm.medicine_id = m.medicine_id
+               WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s""",
+            (pharmacy_id, medicine_id)
+        )
+        current = cur.fetchone()
+        if not current:
+            notify("error", "That medicine isn't listed at this pharmacy.")
+            return redirect_back("staff_inventory")
+
+        # Name, strength, form and category live in the shared catalog. If another pharmacy lists
+        # this medicine too, they stay locked and only this pharmacy's stock and price change.
+        locked = current["others"] > 0
+        form = request.form.to_dict()
+        if locked:
+            form.update(medicine_name=current["name"], generic_name=current["generic_name"] or "",
+                        strength=current["strength"], dosage_form=current["dosage_form"],
+                        category="rx" if current["is_prescription"] else "otc")
+        v, errors = validate_medicine_form(form, allow_unset_form=(current["dosage_form"] == ""))
+        old_label = med_label(current["name"], current["strength"])
+        if errors:
+            return inventory_form_error("edit", v, errors, medicine_id, old_label, locked)
+
+        catalog_changed = (
+            v["medicine_name"], v["generic_name"], v["strength"], v["dosage_form"], v["category"] == "rx"
+        ) != (
+            current["name"], current["generic_name"] or "", current["strength"], current["dosage_form"],
+            bool(current["is_prescription"])
+        )
+        if catalog_changed:
+            try:
+                cur.execute(
+                    """UPDATE medicines SET name = %s, generic_name = %s, strength = %s,
+                              dosage_form = %s, is_prescription = %s WHERE medicine_id = %s""",
+                    (v["medicine_name"], v["generic_name"] or None, v["strength"], v["dosage_form"],
+                     v["category"] == "rx", medicine_id)
+                )
+            except mysql.connector.IntegrityError:
+                conn.rollback()
+                return inventory_form_error(
+                    "edit", v,
+                    {"medicine_name": "Another medicine already has this name, strength and dosage form."},
+                    medicine_id, old_label, locked)
+
+        old_price = float(current["price"])
+        old_stock_qty = current["stock_qty"]
+        new_price, new_stock_qty = v["_price"], v["_stock"]
+        cur.execute(
+            "UPDATE pharmacy_medicines SET price = %s, stock_qty = %s WHERE pharmacy_id = %s AND medicine_id = %s",
+            (new_price, new_stock_qty, pharmacy_id, medicine_id)
+        )
+        listing_changed = old_price != new_price or old_stock_qty != new_stock_qty
+        if listing_changed or catalog_changed:
+            detail = f"{med_label(v['medicine_name'], v['strength'])}: ₱{old_price:.2f} → ₱{new_price:.2f}, stock {old_stock_qty} → {new_stock_qty}"
+            if catalog_changed:
+                detail += "; details edited"
+            log_event(cur, "inventory", "listing_updated", staff_actor(), pharmacy_id=pharmacy_id,
+                      target_type="medicine", target_id=medicine_id, detail=detail)
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    if listing_changed:
+        threading.Thread(
+            target=_notify_safely,
+            args=(pharmacy_id, medicine_id, old_price, new_price, old_stock_qty, new_stock_qty),
+            daemon=True
+        ).start()
+
+    label = med_label(v["medicine_name"], v["strength"])
+    if listing_changed or catalog_changed:
+        notify("success", "Changes saved", f"{label}: ₱{new_price:.2f}, stock {new_stock_qty}.")
+    else:
+        notify("info", "No changes to save", f"{label} was already up to date.")
+    return redirect_back("staff_inventory")
+
+# ---------- disputed listings ----------
+
+@app.route("/staff/disputed")
+@staff_login_required
+def staff_disputed():
+    return render_template("disputed.html", rows=get_disputed(session["staff_pharmacy_id"]),
+                           days=CONFIRM_WINDOW_DAYS, dispute_min=DISPUTE_MIN_MISMATCHES,
+                           max_stock=MAX_STOCK, max_price=MAX_PRICE)
+
+
+@app.route("/staff/disputed/<int:medicine_id>/resolve", methods=["POST"])
+@staff_login_required
+def staff_dispute_resolve(medicine_id):
+    """'Listing is correct' = staff checked the shelf and the listing is right as it is.
+    Touching last_updated makes the older customer answers stop counting."""
+    pharmacy_id = session["staff_pharmacy_id"]
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("""SELECT m.name, m.strength FROM pharmacy_medicines pm
+                       JOIN medicines m ON m.medicine_id = pm.medicine_id
+                       WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s""", (pharmacy_id, medicine_id))
+        row = cur.fetchone()
+        if not row:
+            notify("error", "That medicine isn't listed at your pharmacy.")
+        else:
+            label = med_label(row["name"], row["strength"])
+            cur.execute("UPDATE pharmacy_medicines SET last_updated = NOW() WHERE pharmacy_id = %s AND medicine_id = %s",
+                        (pharmacy_id, medicine_id))
+            log_event(cur, "inventory", "dispute_resolved", staff_actor(), pharmacy_id=pharmacy_id,
+                      target_type="medicine", target_id=medicine_id, detail=label)
+            conn.commit()
+            notify("success", "Dispute cleared", f"{label} was checked and is correct as listed.")
+    finally:
+        cur.close()
+        conn.close()
+    return redirect(url_for("staff_disputed"))
+
+
+@app.route("/staff/disputed/<int:medicine_id>/update", methods=["POST"])
+@staff_login_required
+def staff_dispute_update(medicine_id):
+    """'Update inventory & clear dispute' = staff counted the shelf and corrected stock and/or price.
+    last_updated is always touched, so the dispute clears even if the numbers turn out to be the same."""
+    pharmacy_id = session["staff_pharmacy_id"]
+
+    price = to_float((request.form.get("price") or "").strip())
+    try:
+        stock = int((request.form.get("stock_qty") or "").strip())
+    except ValueError:
+        stock = None
+    problems = []
+    if stock is None or stock < 0 or stock > MAX_STOCK:
+        problems.append(f"Stock must be a whole number from 0 to {MAX_STOCK:,}.")
+    if price is None or price < 0 or price > MAX_PRICE:
+        problems.append(f"Price must be from ₱0.00 to ₱{MAX_PRICE:,}.")
+    if problems:
+        notify("error", "Couldn't update the listing", " ".join(problems))
+        return redirect(url_for("staff_disputed"))
+    price = round(price, 2)
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        cur.execute("""SELECT pm.price, pm.stock_qty, m.name, m.strength
+                       FROM pharmacy_medicines pm JOIN medicines m ON m.medicine_id = pm.medicine_id
+                       WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s""", (pharmacy_id, medicine_id))
+        row = cur.fetchone()
+        if not row:
+            notify("error", "That medicine isn't listed at your pharmacy.")
+            return redirect(url_for("staff_disputed"))
+        old_price, old_stock = float(row["price"]), row["stock_qty"]
+        label = med_label(row["name"], row["strength"])
+        cur.execute("""UPDATE pharmacy_medicines SET price = %s, stock_qty = %s, last_updated = NOW()
+                       WHERE pharmacy_id = %s AND medicine_id = %s""",
+                    (price, stock, pharmacy_id, medicine_id))
+        log_event(cur, "inventory", "dispute_updated", staff_actor(), pharmacy_id=pharmacy_id,
+                  target_type="medicine", target_id=medicine_id,
+                  detail=f"{label}: ₱{old_price:.2f} → ₱{price:.2f}, stock {old_stock} → {stock}")
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+
+    changed = old_price != price or old_stock != stock
+    if changed:
+        threading.Thread(
+            target=_notify_safely,
+            args=(pharmacy_id, medicine_id, old_price, price, old_stock, stock),
+            daemon=True
+        ).start()
+        notify("success", "Inventory updated, dispute cleared", f"{label}: ₱{price:.2f}, stock {stock}.")
+    else:
+        notify("success", "Dispute cleared", f"{label} was confirmed at {stock} units, ₱{price:.2f}.")
+    return redirect(url_for("staff_disputed"))
+
+
+# ---------- reviews ----------
+
+REVIEWS_PER_PAGE = 10
+REPLY_MAX = 1000
+REVIEW_TABS = ("all", "unanswered", "replied")
+NO_REPLY = "(r.reply_text IS NULL OR r.reply_text = '')"
+
+
+def long_date(dt):
+    """October 4, 2026 (no leading zero, works on Windows too)."""
+    return f"{dt:%B} {dt.day}, {dt.year}" if dt else ""
+
+
+def long_datetime_pht(dt):
+    """October 27, 2026 · 10:15 AM PHT"""
+    if not dt:
+        return ""
+    return f"{long_date(dt)} · {dt:%I:%M %p}".replace(" · 0", " · ") + " PHT"
+
+
+@app.route("/staff/reviews")
+@staff_login_required
+def staff_reviews():
+    pharmacy_id = session["staff_pharmacy_id"]
+    tab = request.args.get("tab", "all")
+    if tab not in REVIEW_TABS:
+        tab = "all"
+    page = max(request.args.get("page", 1, type=int), 1)
+    open_reply = request.args.get("reply", type=int)
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT name, address FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
+    pharmacy = cur.fetchone() or {"name": "", "address": ""}
+
+    cur.execute(
+        f"""SELECT COUNT(*) AS total,
+                   COALESCE(SUM({NO_REPLY}), 0) AS unanswered
+            FROM reviews r
+            WHERE r.pharmacy_id = %s AND r.is_deleted = FALSE""",
+        (pharmacy_id,)
+    )
+    c = cur.fetchone()
+    counts = {"all": c["total"], "unanswered": int(c["unanswered"])}
+    counts["replied"] = counts["all"] - counts["unanswered"]
+
+    total = counts[tab]
+    pages = max(1, math.ceil(total / REVIEWS_PER_PAGE))
+    page = min(page, pages)
+
+    where = ""
+    if tab == "unanswered":
+        where = f" AND {NO_REPLY}"
+    elif tab == "replied":
+        where = f" AND NOT {NO_REPLY}"
+
+    cur.execute(
+        f"""SELECT r.review_id, r.rating, r.comment, r.created_at, r.reply_text, r.replied_at,
+                   c.full_name, c.email,
+                   u.prc_full_name, u.username AS replier_username, u.role AS replier_role
+            FROM reviews r
+            JOIN customers c ON c.customer_id = r.customer_id
+            LEFT JOIN pharmacy_users u ON u.user_id = r.replied_by
+            WHERE r.pharmacy_id = %s AND r.is_deleted = FALSE{where}
+            ORDER BY r.created_at DESC, r.review_id DESC
+            LIMIT %s OFFSET %s""",
+        (pharmacy_id, REVIEWS_PER_PAGE, (page - 1) * REVIEWS_PER_PAGE)
+    )
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    for r in rows:
+        r["author"] = first_name_initial(r["full_name"], r["email"])
+        r["first_name"] = (r["full_name"] or "").split(" ")[0] or r["author"]
+        r["has_reply"] = bool(r["reply_text"])
+        r["created_label"] = long_date(r["created_at"])
+        r["replied_label"] = long_datetime_pht(r["replied_at"])
+        r["replied_name"] = r["prc_full_name"] or r["replier_username"] or "Pharmacy team"
+        r["replied_role"] = ("Pharmacy owner" if r["replier_role"] == "owner"
+                             else "Pharmacy staff" if r["replier_role"] else "Pharmacy team")
+
+    return render_template(
+        "staff_reviews.html",
+        reviews=rows, counts=counts, tab=tab, pharmacy=pharmacy, open_reply=open_reply,
+        total=total, page=page, pages=pages,
+        prev_url=page_url(page - 1) if page > 1 else None,
+        next_url=page_url(page + 1) if page < pages else None,
+        page_links=page_links(page, pages),
+    )
+
+
+@app.route("/staff/review/<int:review_id>/reply", methods=["POST"])
+@limiter.limit(LIMIT_REVIEW)
+@staff_login_required
+def staff_review_reply(review_id):
+    pharmacy_id = session["staff_pharmacy_id"]
+    # The workspace Reviews page sends ?next=; the public pharmacy page doesn't and keeps the
+    # old behaviour (flash message, empty reply removes it).
+    workspace = request.form.get("next") is not None
+    back = safe_next(request.form.get("next"), url_for("pharmacy_detail", pharmacy_id=pharmacy_id))
+    text = request.form.get("reply", "").strip()[:REPLY_MAX]
+    removing = request.form.get("action") == "remove" or (not text and not workspace)
+
+    def done(kind, title, body=""):
+        if workspace:
+            notify(kind, title, body)
+        else:
+            flash(title if not body else f"{title} {body}")
+        return redirect(back)
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
+        """SELECT r.reply_text, c.full_name, c.email
+           FROM reviews r JOIN customers c ON c.customer_id = r.customer_id
+           WHERE r.review_id = %s AND r.pharmacy_id = %s AND r.is_deleted = FALSE""",
+        (review_id, pharmacy_id)
+    )
+    review = cur.fetchone()
+    if not review:
+        cur.close()
+        conn.close()
+        return done("error", "Couldn't update that reply", "That review is no longer available.")
+
+    first = (review["full_name"] or "").split(" ")[0] or first_name_initial(review["full_name"], review["email"])
+    had_reply = bool(review["reply_text"])
+
+    if not text and not removing:
+        cur.close()
+        conn.close()
+        notify("error", "Reply can't be empty", "Write your reply before publishing.")
+        sep = "&" if "?" in back else "?"
+        return redirect(f"{back}{sep}reply={review_id}")
+
+    if removing and not had_reply:
+        cur.close()
+        conn.close()
+        return done("error", "Nothing to remove", "This review doesn't have a reply.")
+
+    if removing:
+        cur.execute(
+            """UPDATE reviews SET reply_text = NULL, replied_at = NULL, replied_by = NULL
+               WHERE review_id = %s AND pharmacy_id = %s""",
+            (review_id, pharmacy_id)
+        )
+    else:
+        cur.execute(
+            """UPDATE reviews SET reply_text = %s, replied_at = NOW(), replied_by = %s
+               WHERE review_id = %s AND pharmacy_id = %s AND is_deleted = FALSE""",
+            (text, session["staff_id"], review_id, pharmacy_id)
+        )
+    changed = cur.rowcount
+    if changed:
+        log_event(cur, "review", "reply_removed" if removing else "reply_posted", staff_actor(),
+                  pharmacy_id=pharmacy_id, target_type="review", target_id=review_id,
+                  detail="edited" if (had_reply and not removing) else None)
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    if not changed:
+        return done("error", "Couldn't update that reply", "Please try again.")
+    if removing:
+        return done("success", "Reply removed", f"Your response to {first}'s review is no longer public.")
+    if had_reply:
+        return done("success", "Reply updated", f"Your response below {first}'s review has been updated.")
+    return done("success", "Reply published", f"Your response is now visible below {first}'s review.")
+
+
+# ---------- pharmacy profile (owner edits, staff can look) ----------
+
+@app.route("/staff/pharmacy", methods=["GET", "POST"])
+@staff_login_required
+def staff_pharmacy_edit():
+    pharmacy_id = session["staff_pharmacy_id"]
+    is_owner = session.get("staff_role") == "owner"
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
+    pharmacy = cur.fetchone()
+    if not pharmacy:
+        cur.close()
+        conn.close()
+        return redirect(url_for("staff_dashboard"))
+
+    if request.method == "POST":
+        if not is_owner:
+            cur.close()
+            conn.close()
+            flash("Only the pharmacy owner can edit the pharmacy profile.")
+            return redirect(url_for("staff_pharmacy_edit"))
+
+        description = request.form.get("description", "").strip()[:1000]
+        contact_number = request.form.get("contact_number", "").strip()[:30]
+        pharmacy_email = request.form.get("pharmacy_email", "").strip().lower()
+        is_24h = request.form.get("is_24h") == "on"
+        opening_time = parse_clock(request.form.get("opening_time", ""))
+        closing_time = parse_clock(request.form.get("closing_time", ""))
+        if is_24h:
+            opening_time = closing_time = "00:00:00"
+        days_open = parse_days(request.form.getlist("days_open"))
+        lat_val = to_float(request.form.get("latitude", "").strip())
+        lng_val = to_float(request.form.get("longitude", "").strip())
+        payments = ",".join(k for k in PAYMENT_LABELS if k in request.form.getlist("payment"))
+
+        error = None
+        if pharmacy_email and not valid_email(pharmacy_email):
+            error = "Please enter a valid business email address."
+        elif not days_open:
+            error = "Choose at least one day your pharmacy is open."
+        elif (opening_time is None) != (closing_time is None):
+            error = "Enter both an opening and a closing time, or leave both empty."
+        elif (lat_val is None or lng_val is None
+              or not (-90 <= lat_val <= 90 and -180 <= lng_val <= 180)):
+            error = "Please place a pin on the map for your pharmacy's location."
+
+        logo, cover = pharmacy["logo"], pharmacy["cover"]
+        old_files, new_files = [], []
+        if not error:
+            try:
+                for field, side, current in (("logo", 400, logo), ("cover", 1600, cover)):
+                    upload = request.files.get(field)
+                    new_name = save_public_image(upload, side) if upload and upload.filename else None
+                    if new_name:
+                        new_files.append(new_name)
+                        old_files.append(current)
+                        current = new_name
+                    elif request.form.get("remove_" + field) and current:
+                        old_files.append(current)
+                        current = None
+                    if field == "logo":
+                        logo = current
+                    else:
+                        cover = current
+            except ValueError as exc:
+                error = str(exc)
+
+        if error:
+            for name in new_files:
+                delete_public_image(name)
+            cur.close()
+            conn.close()
+            flash(error)
+            return redirect(url_for("staff_pharmacy_edit"))
+
+        cur.execute(
+            """UPDATE pharmacies SET description = %s, contact_number = %s, email = %s,
+                   opening_time = %s, closing_time = %s, is_24h = %s, days_open = %s,
+                   latitude = %s, longitude = %s, has_delivery = %s, senior_discount = %s,
+                   pwd_discount = %s, payment_methods = %s, logo = %s, cover = %s
+               WHERE pharmacy_id = %s""",
+            (description or None, contact_number or None, pharmacy_email or None,
+             opening_time, closing_time, is_24h, days_open,
+             lat_val, lng_val, request.form.get("has_delivery") == "on",
+             request.form.get("senior_discount") == "on", request.form.get("pwd_discount") == "on",
+             payments or None, logo, cover, pharmacy_id)
+        )
+        log_event(cur, "pharmacy", "profile_updated", staff_actor(), pharmacy_id=pharmacy_id,
+                  target_type="pharmacy", target_id=pharmacy_id)
+        conn.commit()
+        cur.close()
+        conn.close()
+        for name in old_files:
+            delete_public_image(name)
+        flash("Pharmacy profile saved.")
+        return redirect(url_for("staff_pharmacy_edit"))
+
+    cur.execute("SELECT photo_id, filename FROM pharmacy_photos WHERE pharmacy_id = %s ORDER BY photo_id",
+                (pharmacy_id,))
+    photos = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    return render_template(
+        "staff_pharmacy_edit.html",
+        pharmacy=pharmacy, is_owner=is_owner, photos=photos, max_photos=MAX_GALLERY_PHOTOS,
+        payment_labels=PAYMENT_LABELS,
+        selected_payments={k for k in (pharmacy["payment_methods"] or "").split(",") if k},
+        day_codes=DAY_CODES, day_names=DAY_NAMES, picked=days_set(pharmacy["days_open"]),
+    )
+
+def notify(kind, title, body=""):
+    """Staff-workspace toast. kind: 'success' | 'error' | 'info'."""
+    flash(f"{title}\n{body}" if body else title, kind)
+
+# ---------- "Check registration status" (new) ----------
+
+@app.route("/staff/status", methods=["GET", "POST"])
+@limiter.limit(LIMIT_LOGIN, methods=["POST"])
+def staff_status():
+    result = None
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        conn = get_connection()
+        cur = conn.cursor(dictionary=True)
+        cur.execute("""SELECT u.*, p.name AS pharmacy_name, p.is_verified, p.is_deleted, p.rejection_reason
+                       FROM pharmacy_users u JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+                       WHERE u.email = %s""", (email,))
+        u = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not u or not check_password_hash(u["password_hash"], password):
+            flash("Incorrect email or password.")
+        else:
+            steps = [("Email confirmed", "done" if u["email_verified_at"] else "waiting",
+                      "" if u["email_verified_at"] else "Open the confirmation link we emailed you.")]
+            if u["role"] == "owner":
+                if u["is_deleted"] and u["rejection_reason"]:
+                    steps.append(("Pharmacy review", "blocked", "Rejected: " + u["rejection_reason"]))
+                else:
+                    steps.append(("Pharmacy review", "done" if u["is_verified"] else "waiting",
+                                  "" if u["is_verified"] else "An administrator is checking your business permit and FDA license."))
+            else:
+                owner_state = {"approved": "done", "pending": "waiting", "rejected": "blocked"}[u["status"]]
+                steps.append(("Owner approval", owner_state,
+                              {"pending": "Your pharmacy owner has not approved you yet.",
+                               "rejected": "The owner did not approve this request."}.get(u["status"], "")))
+                steps.append(("PRC license check", "done" if u["prc_verified_at"] else "waiting",
+                              "" if u["prc_verified_at"] else "A PharmaFind administrator still has to verify your PRC license."))
+            result = {"name": u["pharmacy_name"], "role": u["role"], "steps": steps,
+                      "ready": all(s[1] == "done" for s in steps[1:])}
+    return render_template("staff_status.html", result=result)
+
 
 if __name__ == "__main__":
     # Bound to 127.0.0.1 so only this computer can reach it. The debugger is
