@@ -72,20 +72,12 @@
                     <label class="hx-sort">Sort by
                         <select name="sort_by">
                             <option value="relevance" {% if sort_by == "relevance" %}selected{% endif %}>Relevance</option>
-                            <option value="price" {% if sort_by == "price" %}selected{% endif %}>Lowest price</option>
                             <option value="stock" {% if sort_by == "stock" %}selected{% endif %}>Most in stock</option>
                             <option value="distance" {% if sort_by == "distance" %}selected{% endif %}>Nearest</option>
                         </select>
                     </label>
                 </div>
             </details>
-
-            <label class="hx-price">Minimum ₱
-                <input type="number" name="min_price" step="0.01" min="0" value="{{ min_price }}" placeholder="0.00" aria-label="Minimum price">
-            </label>
-            <label class="hx-price">Maximum ₱
-                <input type="number" name="max_price" step="0.01" min="0" value="{{ max_price }}" placeholder="0.00" aria-label="Maximum price">
-            </label>
 
             <button type="button" id="locBtn" class="hx-loc">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
@@ -109,9 +101,9 @@
         <span class="hx-pill p4"></span><span class="hx-pill p5"></span><span class="hx-pill p6"></span>
         <div class="hx-hero-inner">
             <div class="hx-hero-copy">
-                <p class="hx-kicker">Find medicines. Compare prices. Find nearby pharmacies.</p>
+                <p class="hx-kicker">Find medicines. Check stock. Find nearby pharmacies.</p>
                 <h1>Need medicine today?<br><span>Find nearby pharmacies right away.</span></h1>
-                <p class="hx-hero-text">Make your next pharmacy trip count. Check reported stock, prices, and opening hours at nearby pharmacies with PharmaFind.</p>
+                <p class="hx-hero-text">Make your next pharmacy trip count. Check reported stock and opening hours at nearby pharmacies with PharmaFind.</p>
                 <a class="hx-ghost" href="#search">Start searching
                     <svg width="26" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M0 7h24M18 1l6 6-6 6"/></svg>
                 </a>
@@ -138,7 +130,7 @@
                 <h3>Search</h3><p>Enter a medicine or up to five, plus your area.</p></li>
             <li><span class="hx-num">02</span>
                 <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
-                <h3>Compare</h3><p>Look at reported stock, prices and distance.</p></li>
+                <h3>Compare</h3><p>Look at reported stock and distance.</p></li>
             <li><span class="hx-num">03</span>
                 <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
                 <h3>View pharmacy</h3><p>Check the details and call before you go.</p></li>
@@ -152,7 +144,6 @@
             <p class="hx-sub is-left">See what local pharmacies report in one place. Compare the details that matter to your visit.</p>
             <ul class="hx-checks">
                 <li>Stock: availability and when it was updated</li>
-                <li>Price: per-unit costs in PHP</li>
                 <li>Distance: nearby options when location is available</li>
                 <li>Listings: verified pharmacy listings with reviews</li>
                 <li>Filter: by distance, open hours, and more</li>
@@ -164,14 +155,14 @@
                 <h3>Jeyanne Care Pharmacy</h3>
                 <p class="hx-addr">Diliman, Quezon City</p>
                 <p class="hx-meta"><span class="ok">✓ Verified pharmacy</span><span class="sep">·</span><span class="ok">Open now</span><span class="sep">·</span><span class="star">★</span> 4.7 (18 reviews)</p>
-                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 120 units reported</p></div><div class="hx-price-big">₱4.50</div></div>
+                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 120 units reported</p></div></div>
                 <div class="hx-actions"><span class="hx-btn blue">View details</span><span class="hx-btn soft">Notify me</span></div>
             </article>
             <article class="hx-card is-static">
                 <h3>MeD Pharmacy</h3>
                 <p class="hx-addr">Litex, Quezon City</p>
                 <p class="hx-meta"><span class="ok">✓ Verified pharmacy</span><span class="sep">·</span><span class="ok">Open now</span><span class="sep">·</span><span class="star">★</span> 3.0 (10 reviews)</p>
-                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 100 units reported</p></div><div class="hx-price-big">₱5.50</div></div>
+                <div class="hx-line"><div><strong>Biogesic · Paracetamol 500 mg</strong><p class="hx-stock in">In stock · 100 units reported</p></div></div>
                 <div class="hx-actions"><span class="hx-btn blue">View details</span><span class="hx-btn soft">Notify me</span></div>
             </article>
         </div>
@@ -184,11 +175,11 @@
             <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                 <h3>Keep your favorites</h3><p>Bookmark your go-to pharmacies and open them anytime with one tap.</p></li>
             <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21h4"/></svg>
-                <h3>Stay updated by email</h3><p>Choose stock and price updates. Unsubscribe anytime.</p></li>
+                <h3>Stay updated by email</h3><p>Choose stock updates. Unsubscribe anytime.</p></li>
             <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
                 <h3>Share your experience</h3><p>Write reviews to help your community find trustworthy pharmacies.</p></li>
             <li><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 13l2 2 4-4"/></svg>
-                <h3>Help keep listings useful</h3><p>Report wrong prices or stock status so listings stay up to date for everyone.</p></li>
+                <h3>Help keep listings useful</h3><p>Report wrong stock status or details so listings stay up to date for everyone.</p></li>
         </ul>
     </section>
 
@@ -235,7 +226,6 @@
                             <p class="hx-fp-name">{{ f.pharmacy_name }}</p>
                             {{ badges(f.is_verified, f.opening_time, f.closing_time) }}
                         </div>
-                        {% if f.price is not none %}<div class="hx-price-sm">₱{{ "%.2f"|format(f.price) }}<small>per unit</small></div>{% endif %}
                     </div>
                     {% if f.minutes_ago is not none %}<p class="hx-upd">Updated {{ f.minutes_ago|ago }}</p>{% endif %}
                     <div class="hx-actions">
@@ -304,7 +294,7 @@
                 <li>
                     <a href="{{ url_for('search', q=a.name, area=area or None, lat=lat or None, lng=lng or None, sort_by=sort_by) }}">{{ a.name }}</a>
                     {% if a.is_prescription %}<span class="hx-rx">Rx</span>{% endif %}
-                    <span class="muted">{{ a.generic_name }} · from ₱{{ "%.2f"|format(a.min_price) }} · {{ a.pharmacy_count }} pharmac{{ 'y' if a.pharmacy_count == 1 else 'ies' }}</span>
+                    <span class="muted">{{ a.generic_name }} · {{ a.pharmacy_count }} pharmac{{ 'y' if a.pharmacy_count == 1 else 'ies' }}</span>
                 </li>
                 {% endfor %}
             </ul>
@@ -343,12 +333,10 @@
                                     <strong>{{ it.medicine_name }}{% if it.generic_name %} · {{ it.generic_name }}{% endif %}</strong>{% if it.is_prescription %} <span class="hx-rx">Rx</span>{% endif %}
                                     <p class="hx-stock {{ 'in' if it.stock_qty > 0 else 'out' }}">{% if it.stock_qty > 0 %}In stock · {{ it.stock_qty }} units reported{% else %}Out of stock{% endif %}</p>
                                 </div>
-                                <div class="hx-price-big">₱{{ "%.2f"|format(it.price) }}<small>per unit</small></div>
                             </li>
                             {% endfor %}
                         </ul>
                         {% if g.missing %}<p class="hx-missing">Not available here: {{ g.missing|join(', ') }}</p>{% endif %}
-                        {% if g.available > 1 %}<p class="hx-total">Total for what's in stock: ₱{{ "%.2f"|format(g.total_price) }}</p>{% endif %}
                         <div class="hx-actions"><a class="hx-btn blue" href="{{ url_for('pharmacy_detail', pharmacy_id=g.pharmacy_id) }}">View details</a></div>
                     </li>
                     {% endfor %}
@@ -364,7 +352,6 @@
                                 <strong>{{ r.medicine_name }}{% if r.generic_name %} · {{ r.generic_name }}{% endif %}</strong>{% if r.is_prescription %} <span class="hx-rx">Rx</span>{% endif %}
                                 <p class="hx-stock {{ 'in' if r.stock_qty > 0 else 'out' }}">{% if r.stock_qty > 0 %}In stock · {{ r.stock_qty }} units reported{% else %}Out of stock{% endif %}</p>
                             </div>
-                            <div class="hx-price-big">₱{{ "%.2f"|format(r.price) }}<small>per unit</small></div>
                         </div>
                         <p class="hx-upd {{ 'stale' if r.minutes_ago is not none and r.minutes_ago > 10080 }}">Updated {{ r.minutes_ago|ago }} · Verification does not guarantee inventory.</p>
                         <div class="hx-actions">
@@ -407,7 +394,7 @@
         <div class="hx-empty">
             {% if query %}
                 <p class="hx-empty-t">No pharmacy listed “{{ query }}”{% if area %} in “{{ area }}”{% endif %}.</p>
-                <p class="muted">Check the spelling, try the generic name instead of the brand, or clear the area, stock and price filters above.</p>
+                <p class="muted">Check the spelling, try the generic name instead of the brand, or clear the area and stock filters above.</p>
             {% else %}
                 <p class="hx-empty-t">Type a medicine to search.</p>
                 <p class="muted">Try a brand or generic name: paracetamol, Biogesic, cetirizine.</p>
@@ -522,28 +509,42 @@
     input.addEventListener('blur', close);
 })();
 
-        // ---- use my location ----
-        document.getElementById('locBtn').addEventListener('click', function () {
-            const status = document.getElementById('locStatus');
-            if (!navigator.geolocation) {
-                status.textContent = 'This browser cannot share your location.';
-                return;
-            }
-            status.textContent = 'Getting location…';
-            navigator.geolocation.getCurrentPosition(
-                function (position) {
-                    document.getElementById('lat').value = position.coords.latitude;
-                    document.getElementById('lng').value = position.coords.longitude;
-                    status.textContent = 'Location set — search again to sort by distance.';
-                    // the home page re-sorts "open pharmacies" right away
-                    if (window.pfLocated) window.pfLocated(position.coords.latitude, position.coords.longitude);
-                },
-                function (error) {
-                    status.textContent = 'Could not get location: ' + error.message;
-                }
-            );
-        });
+       // ---- use my location / area: whichever is set last wins ----
+const areaInput = document.getElementById('areaInput');
+const latInput = document.getElementById('lat');
+const lngInput = document.getElementById('lng');
+const locStatus = document.getElementById('locStatus');
 
+// Typing in Area -> drop the saved location
+areaInput.addEventListener('input', function () {
+    if (latInput.value || lngInput.value) {
+        latInput.value = '';
+        lngInput.value = '';
+        locStatus.textContent = '';
+    }
+});
+
+document.getElementById('locBtn').addEventListener('click', function () {
+    if (!navigator.geolocation) {
+        locStatus.textContent = 'This browser cannot share your location.';
+        return;
+    }
+    locStatus.textContent = 'Getting location…';
+    navigator.geolocation.getCurrentPosition(
+        function (position) {
+            latInput.value = position.coords.latitude;
+            lngInput.value = position.coords.longitude;
+            // Using location -> drop the typed area so it stops filtering results
+            areaInput.value = '';
+            locStatus.textContent = 'Location set — search again to sort by distance.';
+            // the home page re-sorts "open pharmacies" right away
+            if (window.pfLocated) window.pfLocated(position.coords.latitude, position.coords.longitude);
+        },
+        function (error) {
+            locStatus.textContent = 'Could not get location: ' + error.message;
+        }
+    );
+});
         // ---- map ----
         // Pin data passed from Flask. |tojson keeps quotes and apostrophes in names
         // from breaking (or injecting into) this script.
@@ -555,25 +556,18 @@
         // ---- Your CARTO basemap key, from carto.com/basemaps/apikey ----
         const CARTO_API_KEY = {{ carto_api_key|tojson }};
 
-        const pharmacyIcon = L.divIcon({
-            className: 'custom-pin pharmacy-pin',
-            html: `<svg width="36" height="38" viewBox="0 0 40 42" xmlns="http://www.w3.org/2000/svg">
-                <ellipse cx="20" cy="37" rx="13" ry="3" fill="rgba(0,0,0,0.15)"/>
-                <polygon points="8,16 24,16 32,12 16,12" fill="#3fa39d"/>
-                <rect x="8" y="16" width="16" height="19" fill="#14514a"/>
-                <polygon points="24,16 32,12 32,31 24,35" fill="#0b322e"/>
-                <rect x="11.5" y="19.5" width="3.5" height="3.5" fill="#f1f4f0"/>
-                <rect x="18.5" y="19.5" width="3.5" height="3.5" fill="#f1f4f0"/>
-                <rect x="26.5" y="17" width="3" height="3" fill="#081f1d"/>
-                <rect x="26.5" y="22" width="3" height="3" fill="#081f1d"/>
-                <rect x="14.5" y="27" width="5" height="8" fill="#f1f4f0"/>
-                <rect x="19.2" y="6.5" width="2.2" height="6" fill="#b23a2e"/>
-                <rect x="17.4" y="8.3" width="5.8" height="2.2" fill="#b23a2e"/>
-            </svg>`,
-            iconSize: [36, 38],
-            iconAnchor: [18, 34],
-            popupAnchor: [0, -30]
-        });
+const pharmacyIcon = L.divIcon({
+    className: 'custom-pin pharmacy-pin',
+    html: `<svg width="34" height="44" viewBox="0 0 36 46" xmlns="http://www.w3.org/2000/svg">
+        <path class="pin-body" d="M18 1C8.6 1 1 8.6 1 18c0 12 17 27 17 27s17-15 17-27C35 8.6 27.4 1 18 1z"/>
+        <circle class="pin-badge" cx="18" cy="18" r="11"/>
+        <rect class="pin-cross" x="15.5" y="10.5" width="5" height="15" rx="1"/>
+        <rect class="pin-cross" x="10.5" y="15.5" width="15" height="5" rx="1"/>
+    </svg>`,
+    iconSize: [34, 44],
+    iconAnchor: [17, 43],
+    popupAnchor: [0, -40]
+});
 
         const userIcon = L.divIcon({
             className: 'custom-pin user-pin',
@@ -601,36 +595,70 @@
             leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
         }
 
-        if (pharmacyResults.length > 0 && document.getElementById('map')) {
-            leafletMap = L.map('map');
+        function popupHtml(ph) {
+    let status = '';
+    if (ph.status) {
+        const m = /^(\d+) of (\d+)/.exec(ph.status);
+        const cls = /^in stock$/i.test(ph.status) || (m && m[1] === m[2]) ? 'in'
+                  : m && m[1] !== '0' ? 'partial' : 'out';
+        status = '<span class="pf-pop-badge ' + cls + '">' + esc(ph.status) + '</span>';
+    }
+    const med = ph.medicine
+        ? '<div class="pf-pop-med"><div><div class="pf-pop-medname">' + esc(ph.medicine) + '</div>' + status + '</div></div>'
+        : '';
+    const link = ph.id
+        ? '<a class="pf-pop-btn" href="/pharmacy/' + encodeURIComponent(ph.id) + '">View pharmacy</a>' : '';
+    return '<div class="pf-pop">'
+         + '<h4 class="pf-pop-name">' + esc(ph.name) + '</h4>'
+         + '<p class="pf-pop-addr">' + esc(ph.address) + '</p>'
+         + med + link + '</div>';
+}
 
-            L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-                subdomains: 'abcd',
-                maxZoom: 20
-            }).addTo(leafletMap);
+if (pharmacyResults.length > 0 && document.getElementById('map')) {
+    leafletMap = L.map('map');
 
-            pharmacyResults.forEach(function (ph) {
-                const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(leafletMap);
-                let html = "<strong>" + esc(ph.name) + "</strong>";
-                if (ph.medicine) {
-                    html += "<br>" + esc(ph.medicine) + (typeof ph.price === 'number' ? " — ₱" + ph.price.toFixed(2) : "");
-                }
-                if (ph.status) html += "<br>" + esc(ph.status);
-                html += "<br>" + esc(ph.address);
-                if (ph.id) html += '<br><a href="/pharmacy/' + encodeURIComponent(ph.id) + '">View pharmacy</a>';
-                marker.bindPopup(html);
-                mapBounds.push([ph.lat, ph.lng]);
-            });
+    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 20
+    }).addTo(leafletMap);
 
-            if (userLat && userLng) {
-                const userMarkerInit = L.marker([parseFloat(userLat), parseFloat(userLng)], { icon: userIcon }).addTo(leafletMap);
-                userMarkerInit.bindPopup("Your location");
-                mapBounds.push([parseFloat(userLat), parseFloat(userLng)]);
-            }
+    pharmacyResults.forEach(function (ph) {
+        const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(leafletMap);
+        marker.bindPopup(popupHtml(ph), {
+            className: 'pf-popup', minWidth: 230, maxWidth: 280,
+            closeButton: false, offset: [0, -4],
+            autoPan: false
+        });
 
-            leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
+        let closeTimer = null;
+        function cancelClose() { clearTimeout(closeTimer); }
+        function scheduleClose() {
+            cancelClose();
+            closeTimer = setTimeout(function () { marker.closePopup(); }, 300);
         }
+
+        marker.on('mouseover', function () { cancelClose(); marker.openPopup(); });
+        marker.on('mouseout', scheduleClose);
+        marker.on('popupopen', function (e) {
+            const el = e.popup.getElement();
+            el.addEventListener('mouseenter', cancelClose);
+            el.addEventListener('mouseleave', scheduleClose);
+        });
+
+        mapBounds.push([ph.lat, ph.lng]);
+    });
+
+    if (userLat && userLng) {
+        const userMarkerInit = L.marker([parseFloat(userLat), parseFloat(userLng)], { icon: userIcon }).addTo(leafletMap);
+        userMarkerInit.bindPopup("Your location");
+        mapBounds.push([parseFloat(userLat), parseFloat(userLng)]);
+    }
+
+    leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
+}
+
+// ---- results page: List / Map switch ----
 
         // ---- results page: List / Map switch (phones only) ----
         (function () {

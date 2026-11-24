@@ -114,13 +114,6 @@
 .hx-check input { width: 17px; height: 17px; accent-color: var(--pf-blue); }
 .hx-sort { display: flex; flex-direction: column; gap: 6px; color: var(--pf-ink-2); }
 .hx-sort select { padding: 8px 10px; border: 1.5px solid var(--pf-line); border-radius: 10px; font-family: var(--pf-font-body); font-size: 14px; }
-.hx-price { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; color: var(--pf-ink); }
-.hx-price input {
-    width: 98px; height: 28px; padding: 0 12px;
-    border: 1px solid var(--pf-cyan); border-radius: 999px; background: #fff;
-    font-family: var(--pf-font-body); font-size: 12px;
-}
-.hx-price input:focus { outline: 0; box-shadow: none; }
 .hx-filter summary:focus-visible, .hx-loc:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 2px; }
 .hx-locstatus { flex-basis: 100%; min-height: 1.1em; text-align: center; font-size: 12.5px; color: var(--pf-ink-2); }
 .hx-locstatus:empty { display: none; }
@@ -193,7 +186,6 @@
 .hx-band > p { margin: 12px 0 0; font-size: 16px; }
 .hx-band .hx-hint { color: #fff; }
 .hx-band .hx-locstatus { color: #fff; }
-.hx-band .hx-price { color: #fff; }
 .hx-band .hx-filter summary { border-color: #fff; }
 
 /* ---------- landing: how it works ---------- */
@@ -304,8 +296,6 @@
 .hx-stock { margin: 2px 0 0; font-size: 12.5px; }
 .hx-stock.in { color: #0f7a4a; }
 .hx-stock.out { color: var(--pf-danger); }
-.hx-price-big { font-size: 26px; font-weight: 700; color: var(--pf-ink); white-space: nowrap; text-align: center; }
-.hx-price-big small, .hx-price-sm small { display: block; font-size: 11px; font-weight: 400; color: var(--pf-ink-2); }
 .hx-upd { margin: 20px 0 0; font-size: 12px; color: #6b7c8d; }
 .hx-upd.stale { color: #8a5a00; }
 .hx-rx { padding: 1px 7px; border: 1px solid var(--pf-danger); border-radius: 6px; color: var(--pf-danger); font-size: 11px; font-weight: 600; vertical-align: middle; }
@@ -313,7 +303,6 @@
 .hx-count-chip.all { background: #e3f6ec; color: #0f7a4a; }
 .hx-items .hx-line { margin-top: 16px; }
 .hx-missing { margin: 14px 0 0; font-size: 13px; color: var(--pf-danger); }
-.hx-total { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
 
 .hx-heart { position: absolute; top: 20px; right: 22px; margin: 0; }
 .hx-heart button, a.hx-heart { padding: 4px; border: 0; background: none; color: var(--pf-blue); cursor: pointer; line-height: 0; }
@@ -389,7 +378,6 @@ a.hx-heart { display: block; }
 .hx-fp { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 6px; }
 .hx-fp-name { margin: 0; font-size: 16px; font-weight: 500; }
 .hx-fp .hx-meta { margin-top: 8px; font-size: 10.5px; }
-.hx-price-sm { font-size: 20px; font-weight: 700; text-align: center; white-space: nowrap; }
 .hx-follow .hx-upd { margin-top: 10px; font-size: 10.5px; }
 .hx-follow .hx-actions { margin-top: 14px; }
 
@@ -447,7 +435,6 @@ a.hx-heart { display: block; }
     .hx-wrap { padding: 32px 16px 56px; }
     .hx-perks { grid-template-columns: minmax(0, 1fr); }
     .hx-line { flex-direction: column; align-items: flex-start; gap: 8px; }
-    .hx-price-big { text-align: left; }
     .hx-open-list li { flex-direction: column; align-items: flex-start; }
     .pf .hx-call { flex-basis: auto; width: 100%; }
 }
@@ -455,12 +442,19 @@ a.hx-heart { display: block; }
     .hx-chip { display: none; }
 }
 
-/* "you are here" dot on the map (was an inline style in index.html) */
 .user-pin-dot {
-    width: 16px; height: 16px;
-    background: radial-gradient(circle at 35% 30%, #7fb0ff, #2f6fd6);
-    border: 3px solid white; border-radius: 50%;
-    box-shadow: 0 0 0 5px rgba(66, 133, 244, 0.25), 0 2px 4px rgba(0, 0, 0, 0.4);
+    width: 16px;
+    height: 16px;
+    margin: 3px;
+    background: var(--pf-navy);
+    border: 3px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 0 rgba(20, 48, 77, 0.45), 0 1px 4px rgba(0, 0, 0, 0.4);
+    animation: pf-pulse 2s infinite;
+}
+@keyframes pf-pulse {
+    70%  { box-shadow: 0 0 0 14px rgba(20, 48, 77, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(20, 48, 77, 0); }
 }
 
 /* keep the falling pills behind the text */
@@ -519,3 +513,48 @@ nav,
     position: relative !important;
     z-index: 100 !important;
 }
+
+/* ---------- map pins: site palette ---------- */
+.pharmacy-pin svg {
+    filter: drop-shadow(0 2px 3px rgba(20, 48, 77, 0.35));
+}
+.pharmacy-pin .pin-body {
+    fill: var(--pf-blue);
+    stroke: #fff;
+    stroke-width: 2;
+}
+.pharmacy-pin .pin-badge { fill: #fff; }
+.pharmacy-pin .pin-cross { fill: var(--pf-blue); }
+
+/* ---------- map popups ---------- */
+.pf-popup .leaflet-popup-content-wrapper {
+    padding: 0;
+    border-radius: 14px;
+    box-shadow: 0 10px 28px rgba(20, 48, 77, .28);
+}
+.pf-popup .leaflet-popup-content { margin: 0; }
+.pf-popup .leaflet-popup-tip { box-shadow: none; }
+
+.pf-pop { padding: 16px 18px 16px; font-family: var(--pf-font-body); color: var(--pf-ink); }
+.pf-pop-name { margin: 0; font-family: var(--pf-font-display); font-size: 16px; font-weight: 600; line-height: 1.25; color: var(--pf-blue); }
+.pf-pop-addr { margin: 4px 0 0; font-size: 12px; line-height: 1.4; color: var(--pf-ink-2); }
+
+.pf-pop-med {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
+    margin-top: 12px; padding-top: 12px;
+    border-top: 1.5px solid #bfe4f2;
+}
+.pf-pop-medname { font-size: 13.5px; font-weight: 500; margin-bottom: 6px; }
+
+.pf-pop-badge { display: inline-block; padding: 2px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; }
+.pf-pop-badge.in { background: #e3f6ec; color: #0f7a4a; }
+.pf-pop-badge.partial { background: #fdf3df; color: #8a5a00; }
+.pf-pop-badge.out { background: #fde8e8; color: var(--pf-danger); }
+
+.pf-pop .pf-pop-btn {
+    display: block; margin-top: 14px; padding: 9px 14px;
+    border-radius: 8px; background: var(--pf-blue);
+    color: #fff; text-align: center; text-decoration: none;
+    font-family: var(--pf-font-display); font-size: 13px; font-weight: 500;
+}
+.pf-pop .pf-pop-btn:hover { filter: brightness(1.08); }

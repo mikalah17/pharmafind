@@ -156,7 +156,6 @@ CREATE TABLE `pharmacies` (
 CREATE TABLE `pharmacy_medicines` (
   `pharmacy_id` int NOT NULL,
   `medicine_id` int NOT NULL,
-  `price` decimal(10,2) NOT NULL DEFAULT '0.00',
   `stock_qty` int NOT NULL DEFAULT '0',
   `last_updated` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`pharmacy_id`,`medicine_id`),
@@ -203,7 +202,8 @@ CREATE TABLE `pharmacy_users` (
 
 CREATE TABLE `reports` (
   `report_id` int NOT NULL AUTO_INCREMENT,
-  `customer_id` int NOT NULL,
+  `customer_id` int DEFAULT NULL,
+  `staff_user_id` int DEFAULT NULL,
   `target_type` enum('pharmacy','review') NOT NULL,
   `target_id` int NOT NULL,
   `reason` varchar(50) NOT NULL,
@@ -213,7 +213,9 @@ CREATE TABLE `reports` (
   `moderation_note` varchar(500) DEFAULT NULL,
   PRIMARY KEY (`report_id`),
   UNIQUE KEY `one_report_per_target` (`customer_id`,`target_type`,`target_id`),
-  CONSTRAINT `reports_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE
+  UNIQUE KEY `one_report_per_staff_target` (`staff_user_id`,`target_type`,`target_id`),
+  CONSTRAINT `reports_ibfk_1` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`customer_id`) ON DELETE CASCADE,
+  CONSTRAINT `reports_staff_fk` FOREIGN KEY (`staff_user_id`) REFERENCES `pharmacy_users` (`user_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `reviews` (

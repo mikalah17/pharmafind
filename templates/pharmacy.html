@@ -141,11 +141,6 @@
                         <option value="in">In stock only</option>
                         <option value="out">Out of stock</option>
                     </select>
-                    <select class="pf-select" id="invSort" aria-label="Sort medicines">
-                        <option value="name">Name A–Z</option>
-                        <option value="price-asc">Lowest price</option>
-                        <option value="price-desc">Highest price</option>
-                    </select>
                 </div>
 
                 <div id="invList">
@@ -154,14 +149,12 @@
                     <article class="pf-med"
                              data-name="{{ (l.name ~ ' ' ~ (l.generic_name or ''))|lower }}"
                              data-title="{{ l.name|lower }}"
-                             data-stock="{{ 1 if in_stock else 0 }}"
-                             data-price="{{ l.price }}">
+                             data-stock="{{ 1 if in_stock else 0 }}">
                         <div class="pf-med-top">
                             <div>
                                 <h3 class="pf-med-name">{{ l.name }}{% if l.is_prescription %}<span class="pf-rx">Rx</span>{% endif %}</h3>
                                 {% if l.generic_name %}<p class="pf-med-generic">{{ l.generic_name }}</p>{% endif %}
                             </div>
-                            <div class="pf-med-price">₱{{ '%.2f'|format(l.price) }}</div>
                         </div>
 
                         <div class="pf-med-mid">
@@ -403,12 +396,11 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
     (function () {
-        // ---- inventory search / filter / sort (in the browser, nothing is sent to the server) ----
+        // ---- inventory search / filter (in the browser, nothing is sent to the server) ----
         var list = document.getElementById('invList');
         if (list) {
             var q = document.getElementById('invQ');
             var filter = document.getElementById('invFilter');
-            var sort = document.getElementById('invSort');
             var none = document.getElementById('invNone');
             var items = Array.prototype.slice.call(list.querySelectorAll('.pf-med'));
 
@@ -426,19 +418,8 @@
                 });
                 none.hidden = shown > 0;
             }
-            function reorder() {
-                var key = sort.value;
-                items.sort(function (a, b) {
-                    if (key === 'price-asc') return parseFloat(a.dataset.price) - parseFloat(b.dataset.price);
-                    if (key === 'price-desc') return parseFloat(b.dataset.price) - parseFloat(a.dataset.price);
-                    return a.dataset.title.localeCompare(b.dataset.title);
-                });
-                items.forEach(function (el) { list.appendChild(el); });
-            }
             q.addEventListener('input', apply);
             filter.addEventListener('change', apply);
-            sort.addEventListener('change', reorder);
-            reorder();
         }
 
         // ---- "See all reviews" ----

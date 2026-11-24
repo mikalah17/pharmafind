@@ -6,7 +6,7 @@ security foundation:
 - CSRF tokens on every POST form (Flask-WTF)
 - rate limits on login, signup, report and review submission (Flask-Limiter)
 - "next" redirects only ever go to local paths
-- lat/lng/price inputs are validated before use
+- lat/lng inputs are validated before use
 
 privacy and account control:
 - privacy policy page (/privacy) and a required consent checkbox at customer,
@@ -75,7 +75,7 @@ import mysql.connector
 
 from db import get_connection
 from notifications import send_issue_report
-from notifications import (notify_stock_or_price_change, notify_admins_of_report,
+from notifications import (notify_stock_change, notify_admins_of_report,
                            notify_reporter_of_report_received, notify_reporters_of_outcome,
                            notify_staff_fully_verified, notify_owners_of_staff_request,
                            notify_staff_access_ended, report_reference,
@@ -124,7 +124,6 @@ LIMIT_SUGGEST = "120 per minute"
 
 MIN_PASSWORD_LENGTH = 8
 PH_TZ = timezone(timedelta(hours=8))
-MAX_PRICE = 100000
 MAX_STOCK = 100000
 
 CONFIRM_WINDOW_DAYS = 7      
@@ -349,20 +348,7 @@ def clean_name(value):
     return " ".join((value or "").split())
 
 
-def parse_price_and_stock(price_raw, stock_raw):
-    """Returns (price, stock, error_message). Rejects negatives, junk, and absurd values."""
-    price = to_float(price_raw)
-    if price is None or price < 0 or price > MAX_PRICE:
-        return None, None, "Price must be a number between 0 and 100,000."
-    try:
-        stock = int(stock_raw)
-    except (TypeError, ValueError):
-        return None, None, "Stock must be a whole number."
-    if stock < 0 or stock > MAX_STOCK:
-        return None, None, "Stock must be between 0 and 100,000."
-    return round(price, 2), stock, None
-
-# dosage form -> unit shown under the price ("Per tablet")
+# dosage form -> unit name
 DOSAGE_FORMS = {"Tablet": "tablet", "Capsule": "capsule", "Syrup": "bottle",
                 "Oral Drops": "bottle", "Cream": "tube"}
 
@@ -388,7 +374,6 @@ def validate_medicine_form(form, allow_unset_form=False):
         "dosage_form": form.get("dosage_form", ""),
         "category": "rx" if form.get("category") == "rx" else "otc",
         "stock_qty": (form.get("stock_qty") or "").strip(),
-        "price": (form.get("price") or "").strip(),
     }
     errors = {}
     if not v["medicine_name"]:
@@ -402,11 +387,6 @@ def validate_medicine_form(form, allow_unset_form=False):
     if v["dosage_form"] not in DOSAGE_FORMS and not (allow_unset_form and v["dosage_form"] == ""):
         errors["dosage_form"] = "Choose a dosage form."
 
-    price = to_float(v["price"])
-    if price is None or price < 0:
-        errors["price"] = "Enter a valid price of ₱0.00 or more."
-    elif price > MAX_PRICE:
-        errors["price"] = f"Price can't be more than ₱{MAX_PRICE:,}."
     try:
         stock = int(v["stock_qty"])
     except ValueError:
@@ -416,7 +396,6 @@ def validate_medicine_form(form, allow_unset_form=False):
     elif stock > MAX_STOCK:
         errors["stock_qty"] = f"Stock can't be more than {MAX_STOCK:,}."
 
-    v["_price"] = round(price, 2) if price is not None else None
     v["_stock"] = stock
     return v, errors
 
@@ -496,6 +475,13 @@ def page_links(page, pages):
     return out
 
 
+def strip_price(text):
+    """Old activity rows were written with prices (₱4.50 → ₱5.00, stock 1 → 2). Prices are no
+    longer shown anywhere, so drop them when old rows are displayed."""
+    text = re.sub(r"₱[\d.,]+ → ₱[\d.,]+,\s*", "", text or "")
+    return re.sub(r"₱[\d.,]+,\s*", "", text)
+
+
 def log_sentence(r):
     """One activity row -> the sentence shown in the owner's log."""
     action, detail = r["action"], (r["detail"] or "")
@@ -503,16 +489,9 @@ def log_sentence(r):
     if action == "listing_added":
         return f"Added {name} medicine listing."
     if action == "listing_updated":
-        m = re.match(r"₱([\d.]+) → ₱([\d.]+), stock (\d+) → (\d+)", rest)
-        if m:
-            p1, p2, s1, s2 = m.groups()
-            parts = []
-            if p1 != p2:
-                parts.append(f"price: ₱{p1} → ₱{p2}")
-            if s1 != s2:
-                parts.append(f"stock: {s1} → {s2}")
-            if parts:
-                return f"Updated {name} " + ", ".join(parts) + "."
+        m = re.search(r"stock (\d+) → (\d+)", rest)
+        if m and m.group(1) != m.group(2):
+            return f"Updated {name} stock: {m.group(1)} → {m.group(2)}."
         return f"Updated {name}."
     if action == "dispute_updated":
         return f"Updated {name} inventory and cleared its dispute."
@@ -613,6 +592,7 @@ def query_log(allowed, pharmacy_id=None):
     conn.close()
 
     for r in rows:
+        r["detail"] = strip_price(r.get("detail"))
         r["text"] = log_sentence(r)
 
     return {
@@ -740,7 +720,7 @@ def get_subscription_keys(customer_id):
 def _notify_safely(*args):
     """Runs in a background thread, so a slow or failing email never affects the staff member."""
     try:
-        notify_stock_or_price_change(*args)
+        notify_stock_change(*args)
     except Exception as exc:
         app.logger.warning("Notification failed: %s", exc)
 
@@ -1170,8 +1150,6 @@ def index():
         area="",
         in_stock_only=False,
         open_now=False,
-        min_price="",
-        max_price="",
         lat="",
         lng="",
         sort_by="relevance",
@@ -1198,7 +1176,7 @@ def help_page():
 LIMIT_ISSUE = "5 per hour"
 ISSUE_CATEGORIES = [
     "Wrong pharmacy information",
-    "Medicine not found, or wrong stock or price",
+    "Medicine not found, or wrong stock status",
     "Website problem or error",
     "Account or login problem",
     "Suggestion",
@@ -1380,15 +1358,14 @@ def find_alternatives(cur, matched):
     e_ph = ",".join(["%s"] * len(exclude))
     cur.execute(f"""
         SELECT m.medicine_id, m.name, m.generic_name, m.is_prescription,
-            COUNT(DISTINCT p.pharmacy_id) AS pharmacy_count,
-            MIN(pm.price) AS min_price
+            COUNT(DISTINCT p.pharmacy_id) AS pharmacy_count
         FROM medicines m
         JOIN pharmacy_medicines pm ON pm.medicine_id = m.medicine_id AND pm.stock_qty > 0
         JOIN pharmacies p ON p.pharmacy_id = pm.pharmacy_id AND p.is_deleted = FALSE
         WHERE LOWER(TRIM(m.generic_name)) IN ({g_ph})
         AND m.medicine_id NOT IN ({e_ph})
         GROUP BY m.medicine_id, m.name, m.generic_name, m.is_prescription
-        ORDER BY pharmacy_count DESC, min_price ASC
+        ORDER BY pharmacy_count DESC, m.name ASC
         LIMIT 6
     """, generics + exclude)
     return cur.fetchall()
@@ -1401,11 +1378,6 @@ def search():
     open_now = request.args.get("open_now") == "on"
     sort_by = request.args.get("sort_by", "relevance")
     page = max(request.args.get("page", 1, type=int), 1)
-
-    min_price_val = to_float(request.args.get("min_price", "").strip())
-    max_price_val = to_float(request.args.get("max_price", "").strip())
-    min_price = "" if min_price_val is None else request.args.get("min_price", "").strip()
-    max_price = "" if max_price_val is None else request.args.get("max_price", "").strip()
 
     lat_val = to_float(request.args.get("lat", "").strip())
     lng_val = to_float(request.args.get("lng", "").strip())
@@ -1448,7 +1420,6 @@ def search():
                     p.opening_time,
                     p.closing_time,
                     p.days_open,
-                    pm.price,
                     pm.stock_qty,
                     p.is_verified,
                     TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago
@@ -1478,12 +1449,6 @@ def search():
                 params += [like_pattern(w)] * 2
         if in_stock_only:
             sql += " AND pm.stock_qty > 0"
-        if min_price_val is not None:
-            sql += " AND pm.price >= %s"
-            params.append(min_price_val)
-        if max_price_val is not None:
-            sql += " AND pm.price <= %s"
-            params.append(max_price_val)
         if open_now:
             now_dt = datetime.now(PH_TZ)
             now_time = now_dt.strftime("%H:%M:%S")
@@ -1500,14 +1465,13 @@ def search():
             params += [today, now_time, today, now_time, today, now_time, yesterday]
 
         if not multi:  
-            if sort_by == "price":
-                sql += " ORDER BY pm.price ASC"
-            elif sort_by == "stock":
+            if sort_by == "stock":
                 sql += " ORDER BY pm.stock_qty DESC"
             elif sort_by == "distance" and has_location:
                 sql += " ORDER BY distance_km ASC"
             else:
-                sql += " ORDER BY (pm.stock_qty > 0) DESC, p.is_verified DESC, pm.price ASC"
+                tiebreak = "distance_km ASC" if has_location else "p.name ASC"
+                sql += f" ORDER BY (pm.stock_qty > 0) DESC, p.is_verified DESC, {tiebreak}"
 
         cur.execute(sql, params)
         rows = cur.fetchall()
@@ -1548,33 +1512,27 @@ def search():
                         "best": {},
                     })
                     best = g["best"].get(term)
-                    if best is None or ((row["stock_qty"] <= 0, row["price"])
-                                        < (best["stock_qty"] <= 0, best["price"])):
+                    if best is None or (row["stock_qty"] > 0 and best["stock_qty"] <= 0):
                         g["best"][term] = row
 
             for g in by_pharmacy.values():
-                listings, missing, total_price = [], [], 0.0
+                listings, missing = [], []
                 for term in terms:
                     row = g["best"].get(term)
                     if row is not None:
                         listings.append(row)
                     if row is None or row["stock_qty"] <= 0:
                         missing.append(term)
-                    else:
-                        total_price += float(row["price"])
                 g["listings"] = listings
                 g["missing"] = missing
                 g["available"] = len(terms) - len(missing)
-                g["total_price"] = total_price
                 groups.append(g)
 
             def sort_key(g):
                 dist = g["distance_km"] if g["distance_km"] is not None else float("inf")
-                if sort_by == "price":
-                    return (-g["available"], g["total_price"])
                 if sort_by == "distance" and has_location:
                     return (-g["available"], dist)
-                return (-g["available"], -int(bool(g["is_verified"])), g["total_price"])
+                return (-g["available"], -int(bool(g["is_verified"])), dist, g["pharmacy_name"])
             groups.sort(key=sort_key)
             total = len(groups)
         else:
@@ -1597,22 +1555,21 @@ def search():
 
         # map pins for the current page
         for r in shown:
-            if r["pharmacy_lat"] is None or r["pharmacy_lng"] is None:
-                continue
-            if multi:
-                in_stock_names = [l["medicine_name"] for l in r["listings"] if l["stock_qty"] > 0]
-                pins.append({"name": r["pharmacy_name"],
-                            "medicine": ", ".join(in_stock_names) or "Nothing in stock",
-                            "address": r["address"],
-                            "status": f"{r['available']} of {len(terms)} in stock",
-                            "price": float(r["total_price"]),
-                            "lat": float(r["pharmacy_lat"]), "lng": float(r["pharmacy_lng"])})
-            else:
-                pins.append({"name": r["pharmacy_name"], "medicine": r["medicine_name"],
-                            "address": r["address"], "status": r["status"],
-                            "price": float(r["price"]),
-                            "lat": float(r["pharmacy_lat"]), "lng": float(r["pharmacy_lng"])})
-
+                if r["pharmacy_lat"] is None or r["pharmacy_lng"] is None:
+                    continue
+                if multi:
+                    in_stock_names = [l["medicine_name"] for l in r["listings"] if l["stock_qty"] > 0]
+                    pins.append({"id": r["pharmacy_id"],
+                                "name": r["pharmacy_name"],
+                                "medicine": ", ".join(in_stock_names) or "Nothing in stock",
+                                "address": r["address"],
+                                "status": f"{r['available']} of {len(terms)} in stock",
+                                "lat": float(r["pharmacy_lat"]), "lng": float(r["pharmacy_lng"])})
+                else:
+                    pins.append({"id": r["pharmacy_id"],
+                                "name": r["pharmacy_name"], "medicine": r["medicine_name"],
+                                "address": r["address"], "status": r["status"],
+                                "lat": float(r["pharmacy_lat"]), "lng": float(r["pharmacy_lng"])})
     return render_template(
         "index.html",
         results=results,
@@ -1630,8 +1587,6 @@ def search():
         area=area,
         in_stock_only=in_stock_only,
         open_now=open_now,
-        min_price=min_price,
-        max_price=max_price,
         lat=lat,
         lng=lng,
         sort_by=sort_by,
@@ -1724,7 +1679,7 @@ def register():
         session["customer_name"] = full_name or email
         session["customer_sv"] = 0
         flash("Welcome to PharmaFind! We sent a confirmation link to your email. "
-              "Confirm it to start getting stock and price alerts.")
+              "Confirm it to start getting stock alerts.")
         return redirect(url_for("index"))
 
     return render_template("register.html")
@@ -1793,7 +1748,7 @@ def pharmacy_detail(pharmacy_id):
         my_review = cur.fetchone()
 
     cur.execute("""
-            SELECT m.medicine_id, m.name, m.generic_name, m.is_prescription, pm.price, pm.stock_qty,
+            SELECT m.medicine_id, m.name, m.generic_name, m.is_prescription, pm.stock_qty,
             TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago
         FROM pharmacy_medicines pm
         JOIN medicines m ON pm.medicine_id = m.medicine_id
@@ -1912,7 +1867,7 @@ def favorites():
         SELECT s.pharmacy_id, s.medicine_id,
                m.name AS medicine_name, m.generic_name, m.is_prescription,
                p.name AS pharmacy_name, p.address, p.opening_time, p.closing_time, p.days_open, p.is_verified,
-               pm.price, pm.stock_qty,
+               pm.stock_qty,
                TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago
         FROM notification_subscriptions s
         JOIN pharmacies p ON p.pharmacy_id = s.pharmacy_id
@@ -3859,7 +3814,6 @@ def get_disputed(pharmacy_id=None):
         SELECT p.pharmacy_id, p.name AS pharmacy_name,
                m.medicine_id, m.name AS medicine_name, m.strength, m.dosage_form,
                pm.stock_qty,
-               pm.price,
                TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago,
                TIMESTAMPDIFF(MINUTE, MAX(sc.created_at), NOW()) AS last_answer_minutes,
                SUM(sc.was_in_stock <> sc.listed_in_stock) AS mismatches,
@@ -3880,7 +3834,7 @@ def get_disputed(pharmacy_id=None):
         params.append(pharmacy_id)
     sql += """
         GROUP BY p.pharmacy_id, p.name, m.medicine_id, m.name, m.strength, m.dosage_form,
-                 pm.stock_qty, pm.price, pm.last_updated
+                 pm.stock_qty, pm.last_updated
         HAVING mismatches >= %s
         ORDER BY mismatches DESC
     """
@@ -4210,14 +4164,14 @@ def staff_dashboard():
     activity = []
     for r in log_rows:
         detail = r["detail"] or ""
-        # inventory rows look like "Biogesic: ₱4.50 → ₱5.00, stock 120 → 100"
+        # inventory rows look like "Biogesic: stock 120 → 100"
         target, sep, rest = detail.partition(": ")
         if not sep:
             target, rest = "", detail
         activity.append({
             "title": f"{r['category'].capitalize()} · {r['action'].replace('_', ' ').capitalize()}",
             "target": target,
-            "detail": rest,
+            "detail": strip_price(rest),
             "actor": r["actor_name"] or "—",
             "when": stamp(r["created_at"]),
         })
@@ -4300,7 +4254,7 @@ def staff_inventory():
 
     cur.execute(
         """SELECT m.medicine_id, m.name, m.generic_name, m.strength, m.dosage_form, m.is_prescription,
-                pm.price, pm.stock_qty, pm.last_updated,
+                pm.stock_qty, pm.last_updated,
                 (SELECT COUNT(*) FROM pharmacy_medicines x
                     WHERE x.medicine_id = m.medicine_id AND x.pharmacy_id <> pm.pharmacy_id) AS other_listings """
         + base + " ORDER BY m.name, m.strength LIMIT %s OFFSET %s",
@@ -4328,7 +4282,7 @@ def staff_inventory():
         prev_url=page_url(page - 1) if page > 1 else None,
         next_url=page_url(page + 1) if page < pages else None,
         page_links=page_links(page, pages),
-        form_state=form_state, dosage_forms=list(DOSAGE_FORMS), dosage_units=DOSAGE_FORMS,
+        form_state=form_state, dosage_forms=list(DOSAGE_FORMS),
     )
 
 @app.route("/staff/inventory/add", methods=["POST"])
@@ -4363,12 +4317,12 @@ def staff_inventory_add():
             )
             medicine_id = cur.lastrowid
         cur.execute(
-            "INSERT INTO pharmacy_medicines (pharmacy_id, medicine_id, price, stock_qty) VALUES (%s, %s, %s, %s)",
-            (pharmacy_id, medicine_id, v["_price"], v["_stock"])
+            "INSERT INTO pharmacy_medicines (pharmacy_id, medicine_id, stock_qty) VALUES (%s, %s, %s)",
+            (pharmacy_id, medicine_id, v["_stock"])
         )
         log_event(cur, "inventory", "listing_added", staff_actor(), pharmacy_id=pharmacy_id,
                   target_type="medicine", target_id=medicine_id,
-                  detail=f"{label}: ₱{v['_price']:.2f}, stock {v['_stock']}")
+                  detail=f"{label}: stock {v['_stock']}")
         conn.commit()
     except mysql.connector.IntegrityError:
         conn.rollback()
@@ -4413,7 +4367,7 @@ def update_medicine_listing(pharmacy_id, medicine_id):
     cur = conn.cursor(dictionary=True)
     try:
         cur.execute(
-            """SELECT pm.price, pm.stock_qty, m.name, m.generic_name, m.strength, m.dosage_form, m.is_prescription,
+            """SELECT pm.stock_qty, m.name, m.generic_name, m.strength, m.dosage_form, m.is_prescription,
                       (SELECT COUNT(*) FROM pharmacy_medicines x
                         WHERE x.medicine_id = m.medicine_id AND x.pharmacy_id <> pm.pharmacy_id) AS others
                FROM pharmacy_medicines pm JOIN medicines m ON pm.medicine_id = m.medicine_id
@@ -4426,7 +4380,7 @@ def update_medicine_listing(pharmacy_id, medicine_id):
             return redirect_back("staff_inventory")
 
         # Name, strength, form and category live in the shared catalog. If another pharmacy lists
-        # this medicine too, they stay locked and only this pharmacy's stock and price change.
+        # this medicine too, they stay locked and only this pharmacy's stock changes.
         locked = current["others"] > 0
         form = request.form.to_dict()
         if locked:
@@ -4459,16 +4413,15 @@ def update_medicine_listing(pharmacy_id, medicine_id):
                     {"medicine_name": "Another medicine already has this name, strength and dosage form."},
                     medicine_id, old_label, locked)
 
-        old_price = float(current["price"])
         old_stock_qty = current["stock_qty"]
-        new_price, new_stock_qty = v["_price"], v["_stock"]
+        new_stock_qty = v["_stock"]
         cur.execute(
-            "UPDATE pharmacy_medicines SET price = %s, stock_qty = %s WHERE pharmacy_id = %s AND medicine_id = %s",
-            (new_price, new_stock_qty, pharmacy_id, medicine_id)
+            "UPDATE pharmacy_medicines SET stock_qty = %s WHERE pharmacy_id = %s AND medicine_id = %s",
+            (new_stock_qty, pharmacy_id, medicine_id)
         )
-        listing_changed = old_price != new_price or old_stock_qty != new_stock_qty
+        listing_changed = old_stock_qty != new_stock_qty
         if listing_changed or catalog_changed:
-            detail = f"{med_label(v['medicine_name'], v['strength'])}: ₱{old_price:.2f} → ₱{new_price:.2f}, stock {old_stock_qty} → {new_stock_qty}"
+            detail = f"{med_label(v['medicine_name'], v['strength'])}: stock {old_stock_qty} → {new_stock_qty}"
             if catalog_changed:
                 detail += "; details edited"
             log_event(cur, "inventory", "listing_updated", staff_actor(), pharmacy_id=pharmacy_id,
@@ -4481,13 +4434,13 @@ def update_medicine_listing(pharmacy_id, medicine_id):
     if listing_changed:
         threading.Thread(
             target=_notify_safely,
-            args=(pharmacy_id, medicine_id, old_price, new_price, old_stock_qty, new_stock_qty),
+            args=(pharmacy_id, medicine_id, old_stock_qty, new_stock_qty),
             daemon=True
         ).start()
 
     label = med_label(v["medicine_name"], v["strength"])
     if listing_changed or catalog_changed:
-        notify("success", "Changes saved", f"{label}: ₱{new_price:.2f}, stock {new_stock_qty}.")
+        notify("success", "Changes saved", f"{label}: stock {new_stock_qty}.")
     else:
         notify("info", "No changes to save", f"{label} was already up to date.")
     return redirect_back("staff_inventory")
@@ -4499,7 +4452,7 @@ def update_medicine_listing(pharmacy_id, medicine_id):
 def staff_disputed():
     return render_template("disputed.html", rows=get_disputed(session["staff_pharmacy_id"]),
                            days=CONFIRM_WINDOW_DAYS, dispute_min=DISPUTE_MIN_MISMATCHES,
-                           max_stock=MAX_STOCK, max_price=MAX_PRICE)
+                           max_stock=MAX_STOCK)
 
 
 @app.route("/staff/disputed/<int:medicine_id>/resolve", methods=["POST"])
@@ -4534,11 +4487,10 @@ def staff_dispute_resolve(medicine_id):
 @app.route("/staff/disputed/<int:medicine_id>/update", methods=["POST"])
 @staff_login_required
 def staff_dispute_update(medicine_id):
-    """'Update inventory & clear dispute' = staff counted the shelf and corrected stock and/or price.
+    """'Update inventory & clear dispute' = staff counted the shelf and corrected the stock.
     last_updated is always touched, so the dispute clears even if the numbers turn out to be the same."""
     pharmacy_id = session["staff_pharmacy_id"]
 
-    price = to_float((request.form.get("price") or "").strip())
     try:
         stock = int((request.form.get("stock_qty") or "").strip())
     except ValueError:
@@ -4546,46 +4498,43 @@ def staff_dispute_update(medicine_id):
     problems = []
     if stock is None or stock < 0 or stock > MAX_STOCK:
         problems.append(f"Stock must be a whole number from 0 to {MAX_STOCK:,}.")
-    if price is None or price < 0 or price > MAX_PRICE:
-        problems.append(f"Price must be from ₱0.00 to ₱{MAX_PRICE:,}.")
     if problems:
         notify("error", "Couldn't update the listing", " ".join(problems))
         return redirect(url_for("staff_disputed"))
-    price = round(price, 2)
 
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
-        cur.execute("""SELECT pm.price, pm.stock_qty, m.name, m.strength
+        cur.execute("""SELECT pm.stock_qty, m.name, m.strength
                        FROM pharmacy_medicines pm JOIN medicines m ON m.medicine_id = pm.medicine_id
                        WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s""", (pharmacy_id, medicine_id))
         row = cur.fetchone()
         if not row:
             notify("error", "That medicine isn't listed at your pharmacy.")
             return redirect(url_for("staff_disputed"))
-        old_price, old_stock = float(row["price"]), row["stock_qty"]
+        old_stock = row["stock_qty"]
         label = med_label(row["name"], row["strength"])
-        cur.execute("""UPDATE pharmacy_medicines SET price = %s, stock_qty = %s, last_updated = NOW()
+        cur.execute("""UPDATE pharmacy_medicines SET stock_qty = %s, last_updated = NOW()
                        WHERE pharmacy_id = %s AND medicine_id = %s""",
-                    (price, stock, pharmacy_id, medicine_id))
+                    (stock, pharmacy_id, medicine_id))
         log_event(cur, "inventory", "dispute_updated", staff_actor(), pharmacy_id=pharmacy_id,
                   target_type="medicine", target_id=medicine_id,
-                  detail=f"{label}: ₱{old_price:.2f} → ₱{price:.2f}, stock {old_stock} → {stock}")
+                  detail=f"{label}: stock {old_stock} → {stock}")
         conn.commit()
     finally:
         cur.close()
         conn.close()
 
-    changed = old_price != price or old_stock != stock
+    changed = old_stock != stock
     if changed:
         threading.Thread(
             target=_notify_safely,
-            args=(pharmacy_id, medicine_id, old_price, price, old_stock, stock),
+            args=(pharmacy_id, medicine_id, old_stock, stock),
             daemon=True
         ).start()
-        notify("success", "Inventory updated, dispute cleared", f"{label}: ₱{price:.2f}, stock {stock}.")
+        notify("success", "Inventory updated, dispute cleared", f"{label}: stock {stock}.")
     else:
-        notify("success", "Dispute cleared", f"{label} was confirmed at {stock} units, ₱{price:.2f}.")
+        notify("success", "Dispute cleared", f"{label} was confirmed at {stock} units.")
     return redirect(url_for("staff_disputed"))
 
 

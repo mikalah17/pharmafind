@@ -11,7 +11,7 @@
 
 <div class="sw-notewrap">
     <p class="sw-note-title is-warn">Why is a listing disputed?</p>
-    <p class="sw-note">A dispute appears after at least {{ dispute_min }} customers in the last {{ days }} days disagree with the stock listing. Check your actual inventory, then update the stock and price to clear it. If the listing is already right, mark it as correct.</p>
+    <p class="sw-note">A dispute appears after at least {{ dispute_min }} customers in the last {{ days }} days disagree with the stock listing. Check your actual inventory, then update the stock to clear it. If the listing is already right, mark it as correct.</p>
 </div>
 
 <section class="sw-card">
@@ -27,7 +27,7 @@
                     {% if r.dosage_form %}<span class="sw-pill">{{ r.dosage_form }}</span>{% endif %}
                     <span class="sw-pill is-amber">Pending</span>
                 </div>
-                <p class="sw-med-sub">PF-{{ r.medicine_id }} · {{ r.stock_qty }} units listed · ₱{{ '%.2f'|format(r.price) }} / unit · updated {{ r.minutes_ago|ago }}</p>
+                <p class="sw-med-sub">PF-{{ r.medicine_id }} · {{ r.stock_qty }} units listed · updated {{ r.minutes_ago|ago }}</p>
             </div>
             <div class="sw-dispute-actions">
                 <button type="button" class="sw-btn-soft" data-toggle="why-{{ r.medicine_id }}">View dispute</button>
@@ -59,11 +59,6 @@
                     <div class="sw-fieldwrap">
                         <label class="sw-field"><span>Units in stock</span>
                             <input type="number" name="stock_qty" value="{{ r.stock_qty }}" min="0" max="{{ max_stock }}" step="1" inputmode="numeric" required>
-                        </label>
-                    </div>
-                    <div class="sw-fieldwrap">
-                        <label class="sw-field"><span>Price per unit (₱)</span>
-                            <input type="number" name="price" value="{{ '%.2f'|format(r.price) }}" min="0" max="{{ max_price }}" step="0.01" inputmode="decimal" required>
                         </label>
                     </div>
                     <div class="sw-dialog-actions">

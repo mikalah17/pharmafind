@@ -2,7 +2,7 @@
 notifications.py - Email alerts for PharmaFind
 
 Customers follow a specific medicine at a specific pharmacy branch. When that
-listing goes back in stock, goes out of stock, or changes price while in stock,
+listing goes back in stock or goes out of stock,
 every follower who has email alerts turned on (and has confirmed their email)
 gets one email.
 
@@ -143,30 +143,22 @@ def _recently_notified(cur, customer_id, pharmacy_id, medicine_id):
     return cur.fetchone() is not None
 
 
-def _describe_change(medicine_name, pharmacy_name, old_price, new_price, old_in, new_in):
+def _describe_change(medicine_name, pharmacy_name, old_in, new_in):
     """Returns (subject, lines), or None when the change isn't worth an email."""
     if new_in and not old_in:
         headline = "is back in stock"
     elif old_in and not new_in:
         headline = "is now out of stock"
-    elif new_in and old_price != new_price:
-        headline = "has a new price"
     else:
         return None
 
     lines = [f"{medicine_name} at {pharmacy_name} {headline}.", ""]
-    if old_price != new_price:
-        lines.append(f"Price: P{old_price:.2f} -> P{new_price:.2f}")
-    else:
-        lines.append(f"Price: P{new_price:.2f}")
     lines.append(f"Status: {'In Stock' if new_in else 'Out of Stock'}")
 
     return f"{medicine_name} {headline} at {pharmacy_name}", lines
 
 
-def notify_stock_or_price_change(pharmacy_id, medicine_id,
-                                 old_price, new_price,
-                                 old_stock_qty, new_stock_qty):
+def notify_stock_change(pharmacy_id, medicine_id, old_stock_qty, new_stock_qty):
     """Emails everyone following this medicine at this pharmacy, if the change matters."""
     old_in = bool(old_stock_qty and old_stock_qty > 0)
     new_in = bool(new_stock_qty and new_stock_qty > 0)
@@ -186,7 +178,7 @@ def notify_stock_or_price_change(pharmacy_id, medicine_id,
 
         change = _describe_change(
             names["medicine_name"], names["pharmacy_name"],
-            old_price, new_price, old_in, new_in
+            old_in, new_in
         )
         if not change:
             return

@@ -14,7 +14,7 @@
             {% if customer.email_verified_at %}
                 <p class="pf-card-note is-ok">&#10003; Email confirmed ({{ customer.email }})</p>
             {% else %}
-                <p class="pf-card-note is-warn">Your email ({{ customer.email }}) isn't confirmed yet. Stock and price alerts are only sent to confirmed addresses.</p>
+                <p class="pf-card-note is-warn">Your email ({{ customer.email }}) isn't confirmed yet. Stock alerts are only sent to confirmed addresses.</p>
                 <form class="pf-card-inline" action="{{ url_for('account_resend_verification') }}" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="pfa-btn">Resend confirmation email</button>
@@ -99,7 +99,7 @@
                     {% endfor %}
                 </div>
             {% else %}
-                <p class="pf-card-note">You're not following anything yet. Tap “Notify me” on a search result to get an email when it's back in stock or the price changes.</p>
+                <p class="pf-card-note">You're not following anything yet. Tap “Notify me” on a search result to get an email when it's back in stock.</p>
             {% endif %}
         </section>
 

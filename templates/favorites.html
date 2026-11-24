@@ -34,7 +34,7 @@
                             {{ s.medicine_name }}{% if s.generic_name %} · {{ s.generic_name }}{% endif %}
                             {% if s.is_prescription %}<span class="pf-rx">Rx</span>{% endif %}
                         </strong>
-                        {% if s.price is none %}
+                        {% if s.stock_qty is none %}
                             <p class="pf-fav-stock is-out">No longer listed at this pharmacy</p>
                         {% elif s.stock_qty > 0 %}
                             <p class="pf-fav-stock">In stock · {{ s.stock_qty }} reported</p>
@@ -42,12 +42,9 @@
                             <p class="pf-fav-stock is-out">Out of stock</p>
                         {% endif %}
                     </div>
-                    {% if s.price is not none %}
-                        <div class="pf-fav-price">₱{{ '%.2f'|format(s.price) }}</div>
-                    {% endif %}
                 </div>
 
-                {% if s.price is not none %}
+                {% if s.stock_qty is not none %}
                     <p class="pf-fav-note">Updated {{ s.minutes_ago|ago }} · Verification does not guarantee inventory.</p>
                 {% endif %}
 
@@ -64,7 +61,7 @@
         {% else %}
         <div class="pf-empty">
             <h2>You're not following any medicines yet.</h2>
-            <p>Tap “Notify me” on a search result to get an email when it's back in stock or the price changes.</p>
+            <p>Tap “Notify me” on a search result to get an email when it's back in stock.</p>
         </div>
         {% endif %}
 

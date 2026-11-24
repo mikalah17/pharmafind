@@ -12,7 +12,7 @@
 <div class="sw-note-row">
     <div>
         <p class="sw-note-title">Updates are visible to customers.</p>
-        <p class="sw-note">Saved stock or price changes update the listing timestamp. Updating a disputed medicine clears its dispute.</p>
+        <p class="sw-note">Saved stock changes update the listing timestamp. Updating a disputed medicine clears its dispute.</p>
     </div>
     <button type="button" class="sw-btn-grad" data-open="addDialog">+ Add medicine</button>
 </div>
@@ -49,7 +49,7 @@
 
     <table class="sw-table">
         <thead>
-            <tr><th>Medicine / category</th><th>Stock</th><th>Price</th><th>Status</th><th>Updated</th><th>Actions</th></tr>
+            <tr><th>Medicine / category</th><th>Stock</th><th>Status</th><th>Updated</th><th>Actions</th></tr>
         </thead>
         <tbody>
         {% for r in rows %}
@@ -59,7 +59,6 @@
                     <div class="sw-med-sub">{{ 'Prescription' if r.is_prescription else 'OTC' }}{% if r.dosage_form %} · {{ r.dosage_form }}{% endif %} · PF-{{ '%03d'|format(r.medicine_id) }}{% if r.generic_name %} · {{ r.generic_name }}{% endif %}</div>
                 </td>
                 <td class="num">{{ r.stock_qty }}</td>
-                <td class="num"><strong class="sw-fw-500">₱{{ '%.2f'|format(r.price) }}</strong></td>
                 <td><span class="sw-pill {{ {'Disputed':'is-amber','In stock':'is-green','Out of stock':'is-red'}[r.status] }}">{{ r.status }}</span></td>
                 <td>{{ r.last_updated|stamp }}</td>
                 <td class="actions">
@@ -68,7 +67,7 @@
                             data-id="PF-{{ '%03d'|format(r.medicine_id) }}"
                             data-name="{{ r.name }}" data-generic="{{ r.generic_name or '' }}" data-strength="{{ r.strength }}"
                             data-form="{{ r.dosage_form }}" data-category="{{ 'rx' if r.is_prescription else 'otc' }}"
-                            data-stock="{{ r.stock_qty }}" data-price="{{ '%.2f'|format(r.price) }}"
+                            data-stock="{{ r.stock_qty }}"
                             data-locked="{{ 1 if r.other_listings else 0 }}">Edit</button>
                     <form action="{{ url_for('staff_inventory_remove', medicine_id=r.medicine_id) }}" method="post"
                         data-confirm="Remove {{ r.name }} from inventory?"
@@ -101,11 +100,11 @@
     </div>
 </section>
 
-{% macro field(name, label, placeholder='', hint='', list=None, unit=False) %}
+{% macro field(name, label, placeholder='', hint='', list=None) %}
 <div class="sw-fieldwrap" data-field="{{ name }}">
     <label class="sw-field"><span>{{ label }}</span>
         <input type="text" name="{{ name }}" placeholder="{{ placeholder }}" autocomplete="off"{% if list %} list="{{ list }}"{% endif %}>
-        {% if hint %}<small class="sw-fhint"{% if unit %} data-unit{% endif %}>{{ hint }}</small>{% endif %}
+        {% if hint %}<small class="sw-fhint">{{ hint }}</small>{% endif %}
     </label>
     <small class="sw-err" data-err></small>
 </div>
@@ -135,10 +134,7 @@
         </label>
         <small class="sw-err" data-err></small>
     </div>
-    <div class="sw-grid2">
-        {{ field('stock_qty', 'Stock quantity', '1', 'Whole units') }}
-        {{ field('price', 'Unit price · PHP', '₱ 0.00', 'Per tablet', unit=True) }}
-    </div>
+    {{ field('stock_qty', 'Stock quantity', '1', 'Whole units') }}
     <div class="sw-fieldwrap">
         <div class="sw-field is-locked"><span>Medicine ID</span>
             {% if mode == 'add' %}<div class="sw-fstatic">Assigned on save (Ex: PF-001)</div>
@@ -168,7 +164,7 @@
     <form method="post" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {{ med_fields('edit') }}
-        <p class="sw-hint" id="lockedNote" hidden>This medicine is also listed by other pharmacies, so only stock and price can be changed here.</p>
+        <p class="sw-hint" id="lockedNote" hidden>This medicine is also listed by other pharmacies, so only stock can be changed here.</p>
         <div class="sw-dialog-actions">
             <button type="button" class="sw-btn-ghost" data-close>Cancel</button>
             <button type="submit" class="sw-btn">Save changes</button>
@@ -178,20 +174,14 @@
 {% endblock %}
 
 {% block scripts %}
-<script type="application/json" id="pf-units">{{ dosage_units|tojson }}</script>
 <script type="application/json" id="pf-form-state">{{ form_state|tojson }}</script>
 <script>
 (function () {
-    var UNITS = JSON.parse(document.getElementById('pf-units').textContent);
     var addDlg = document.getElementById('addDialog'), editDlg = document.getElementById('editDialog');
-    var FIELDS = ['medicine_name', 'generic_name', 'strength', 'dosage_form', 'category', 'stock_qty', 'price'];
+    var FIELDS = ['medicine_name', 'generic_name', 'strength', 'dosage_form', 'category', 'stock_qty'];
     var CATALOG = ['medicine_name', 'generic_name', 'strength', 'dosage_form', 'category'];
 
     function el(dlg, name) { return dlg.querySelector('[name="' + name + '"]'); }
-    function setUnit(dlg) {
-        var u = dlg.querySelector('[data-unit]');
-        if (u) u.textContent = 'Per ' + (UNITS[el(dlg, 'dosage_form').value] || 'unit');
-    }
     function clearErrors(dlg) {
         dlg.querySelectorAll('.is-invalid').forEach(function (w) { w.classList.remove('is-invalid'); });
         dlg.querySelectorAll('[data-err]').forEach(function (e) { e.textContent = ''; });
@@ -206,7 +196,6 @@
     }
     function fill(dlg, v) {
         FIELDS.forEach(function (k) { if (v[k] !== undefined) el(dlg, k).value = v[k]; });
-        setUnit(dlg);
     }
     // catalog fields are locked when another pharmacy lists the same medicine
     function lock(dlg, on) {
@@ -227,18 +216,14 @@
         editDlg.querySelector('#editTitle').textContent = 'Edit ' + d.name + (d.strength ? ' ' + d.strength : '');
         editDlg.querySelector('[data-medid]').textContent = d.id;
         fill(editDlg, { medicine_name: d.name, generic_name: d.generic, strength: d.strength, dosage_form: d.form,
-                        category: d.category, stock_qty: d.stock, price: d.price });
+                        category: d.category, stock_qty: d.stock });
         lock(editDlg, d.locked === '1');
         editDlg.showModal();
-    });
-    document.addEventListener('change', function (e) {
-        if (e.target.name === 'dosage_form') setUnit(e.target.closest('dialog'));
     });
     document.addEventListener('input', function (e) {
         var w = e.target.closest('.sw-fieldwrap.is-invalid');
         if (w) { w.classList.remove('is-invalid'); w.querySelector('[data-err]').textContent = ''; }
     });
-    setUnit(addDlg);
 
     // the server sent the form back with errors: reopen the right dialog
     var st = JSON.parse(document.getElementById('pf-form-state').textContent);
