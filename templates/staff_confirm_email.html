@@ -1,0 +1,50 @@
+{% extends "public_base.html" %}
+{% set active_nav = 'register' %}
+
+{% block title %}Confirm your email — PharmaFind{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
+    <style>
+        .sa-code { letter-spacing: .55em; text-align: center; font-size: 26px; font-weight: 600; padding-left: calc(16px + .55em); }
+        .sa-help { margin: 18px 0 0; text-align: center; color: var(--pf-ink-2, #5b6b7a); line-height: 1.5; }
+        .sa-resend { margin: 22px 0 0; text-align: center; }
+        .sa-linkbtn { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--pf-blue, #0a72c8); cursor: pointer; text-decoration: underline; }
+    </style>
+{% endblock %}
+
+{% block content %}
+<div class="sa-wrap">
+    <div class="sa-split">
+        <div class="sa-box">
+            <p class="sa-logo">PharmaFind</p>
+            <h1 class="sa-title">Confirm your email</h1>
+            <span class="sa-chip">Pharmacy staff</span>
+
+            <p class="sa-help">We sent a 6-digit code to <strong>{{ masked_email }}</strong>.<br>
+                It expires in {{ code_minutes }} minutes.</p>
+
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="sa-label" for="code">Confirmation code</label>
+                <input class="sa-input sa-code" id="code" type="text" name="code" inputmode="numeric"
+                       pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required autofocus>
+                <button type="submit" class="sa-submit">Confirm email</button>
+            </form>
+
+            <form class="sa-resend" method="post" action="{{ url_for('staff_confirm_email_resend') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                Didn't get it? <button type="submit" class="sa-linkbtn">Send a new code</button>
+                <div class="sa-fine" style="font-size:12px;margin-top:6px;">You can ask for a new one every {{ cooldown }} seconds. Check your spam folder too.</div>
+            </form>
+
+            <p class="sa-links"><a href="{{ url_for('staff_login') }}">Back to pharmacy log in</a></p>
+        </div>
+
+        <div class="sa-pitch">
+            <h2>One quick <em>step.</em></h2>
+            <p>Staff accounts need a confirmed email, the pharmacy owner's approval, and a PRC license check by a PharmaFind administrator before they can log in.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

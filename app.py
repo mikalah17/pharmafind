@@ -120,6 +120,9 @@ LIMIT_VERIFY = "10 per hour"
 VERIFY_HOURS = 24
 VERIFY_COOLDOWN_SECONDS = 60
 VERIFY_ACCOUNTS = ("customer", "staff")
+CODE_MINUTES = 15                       # how long an emailed staff confirmation code works
+LIMIT_CODE = "5 per 15 minutes"         # tries at entering the code (per IP)
+LIMIT_CODE_RESEND = "5 per hour"
 LIMIT_SUGGEST = "120 per minute"   
 
 MIN_PASSWORD_LENGTH = 8
@@ -135,6 +138,9 @@ DISPUTE_MIN_MISMATCHES = 2
 PRIVACY_CONSENT_MESSAGE = "Please read and accept the Privacy Policy to continue."
 PRC_NOT_VERIFIED_MESSAGE = ("Your PRC license hasn't been verified yet. A PharmaFind administrator "
                             "will check it, and we'll email you as soon as you're verified.")
+OWNER_NOT_VERIFIED_MESSAGE = ("Your pharmacy is still waiting for an administrator to verify your business permit "
+                              "and FDA license. You can log in once it has been verified. "
+                              "Use Check status to follow its progress.")
 PRC_NAME_MAX = 150
 PASSWORD_UPDATED_MESSAGE = "Password updated. Any other devices you were logged in on have been logged out."
 
@@ -410,7 +416,7 @@ def inventory_form_error(mode, values, errors, medicine_id=None, title_name="", 
     return redirect_back("staff_inventory")
 
 def pharmacy_exists(cur, pharmacy_id):
-    cur.execute("SELECT 1 FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
+    cur.execute("SELECT 1 FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE AND is_verified = TRUE", (pharmacy_id,))
     return cur.fetchone() is not None
 
 # activity log
@@ -891,6 +897,52 @@ def resend_verification(kind, account_id):
     return "Confirmation link sent. Check your inbox (and spam folder)."
 
 
+def send_staff_code(user_id, to_email, cooldown=False):
+    """Emails a staff member a fresh 6-digit confirmation code (older codes stop working).
+    Only a hash of the code is stored. Returns False if skipped because one was sent very recently."""
+    conn = get_connection()
+    cur = conn.cursor()
+    if cooldown:
+        cur.execute(
+            """SELECT 1 FROM email_verifications
+                WHERE account_type = 'staff' AND account_id = %s AND purpose = 'signup_code'
+                    AND created_at > NOW() - INTERVAL %s SECOND LIMIT 1""",
+            (user_id, VERIFY_COOLDOWN_SECONDS)
+        )
+        if cur.fetchone():
+            cur.close()
+            conn.close()
+            return False
+
+    code = f"{secrets.randbelow(1000000):06d}"
+    code_hash = hashlib.sha256(f"{user_id}:{code}".encode()).hexdigest()
+    cur.execute(
+        "DELETE FROM email_verifications WHERE account_type = 'staff' AND account_id = %s AND purpose = 'signup_code'",
+        (user_id,)
+    )
+    cur.execute(
+        """INSERT INTO email_verifications
+            (account_type, account_id, purpose, new_email, token_hash, expires_at)
+        VALUES ('staff', %s, 'signup_code', %s, %s, NOW() + INTERVAL %s MINUTE)""",
+        (user_id, to_email, code_hash, CODE_MINUTES)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+    subject = "Your PharmaFind confirmation code"
+    body = (f"Your PharmaFind confirmation code is:\n\n{code}\n\n"
+            f"Enter it on the confirmation page. It expires in {CODE_MINUTES} minutes. "
+            "If you didn't sign up for PharmaFind, you can ignore this email.")
+    threading.Thread(target=_send_email_safely, args=(to_email, subject, body), daemon=True).start()
+    return True
+
+
+def mask_email(address):
+    local, _, domain = (address or "").partition("@")
+    return (local[:2] + "***@" + domain) if domain else address
+
+
 def get_pending_email(kind, user_id):
     """The new address still waiting to be confirmed, or None."""
     if kind not in VERIFY_ACCOUNTS:
@@ -971,7 +1023,7 @@ def clear_customer_session():
 
 
 def clear_staff_session():
-    for key in ("staff_id", "staff_username", "staff_pharmacy_id", "staff_role", "staff_sv"):
+    for key in ("staff_id", "staff_username", "staff_pharmacy_id", "staff_role", "staff_sv", "staff_confirm_id"):
         session.pop(key, None)
 
 
@@ -1055,6 +1107,18 @@ def verified_required(view):
         return view(*args, **kwargs)
     return wrapped
 
+def owner_awaiting_verification(pharmacy_id):
+    """True when this pharmacy is registered but an administrator has not verified it yet.
+    Rejected pharmacies are not 'awaiting': their owner may log in to resubmit."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT is_verified, is_deleted FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return bool(row) and not row["is_deleted"] and not row["is_verified"]
+
+
 def staff_login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -1065,7 +1129,10 @@ def staff_login_required(view):
         conn = get_connection()
         cur = conn.cursor(dictionary=True)
         cur.execute(
-            "SELECT status, role, pharmacy_id, prc_verified_at FROM pharmacy_users WHERE user_id = %s",
+            """SELECT u.status, u.role, u.pharmacy_id, u.prc_verified_at, u.email_verified_at,
+                      p.is_verified, p.is_deleted
+               FROM pharmacy_users u LEFT JOIN pharmacies p ON p.pharmacy_id = u.pharmacy_id
+               WHERE u.user_id = %s""",
             (session["staff_id"],)
         )
         row = cur.fetchone()
@@ -1076,6 +1143,22 @@ def staff_login_required(view):
             clear_staff_session()
             flash("Your staff access is no longer active.")
             return redirect(url_for("staff_login"))
+
+        # Owners can only be in while an administrator has verified their pharmacy.
+        # (A rejected pharmacy is soft-deleted, so its owner still gets in to resubmit.)
+        if row["role"] == "owner" and row["is_verified"] is not None \
+                and not row["is_deleted"] and not row["is_verified"]:
+            clear_staff_session()
+            flash(OWNER_NOT_VERIFIED_MESSAGE)
+            return redirect(url_for("staff_login"))
+
+        # Staff (not owners) must confirm their email with the emailed code first.
+        if row["role"] == "staff" and row["email_verified_at"] is None:
+            staff_id_now = session["staff_id"]
+            clear_staff_session()
+            session["staff_confirm_id"] = staff_id_now
+            flash("Please confirm your email to continue.")
+            return redirect(url_for("staff_confirm_email"))
 
         # Staff (not owners) also need an administrator to have verified their PRC license.
         if row["role"] == "staff" and row["prc_verified_at"] is None:
@@ -1131,31 +1214,6 @@ def get_ratings_for_pharmacies(pharmacy_ids):
     return ratings
 
 
-@app.route("/")
-def index():
-    return render_template(
-        "index.html",
-        results=None,
-        groups=[],
-        multi=False,
-        terms=[],
-        alternatives=[],
-        pins=[],
-        total=0,
-        page=1,
-        pages=1,
-        prev_url=None,
-        next_url=None,
-        query="",
-        area="",
-        in_stock_only=False,
-        open_now=False,
-        lat="",
-        lng="",
-        sort_by="relevance",
-        favorite_ids=get_favorite_ids(session.get("customer_id")),
-        subscribed=get_subscription_keys(session.get("customer_id"))
-    )
 
 @app.route("/join")
 def join():
@@ -1170,6 +1228,88 @@ def privacy():
 def help_page():
     return render_template("help.html")
 
+HOME_FOLLOW_LIMIT = 10
+HOME_OPEN_LIMIT = 30
+
+
+def get_following_for_home(customer_id):
+    """Medicines this customer follows, for the 'Good news' carousel. In-stock items come first."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("""
+        SELECT s.pharmacy_id, m.name AS medicine_name, p.name AS pharmacy_name,
+               p.is_verified, p.opening_time, p.closing_time, pm.stock_qty,
+               TIMESTAMPDIFF(MINUTE, pm.last_updated, NOW()) AS minutes_ago
+        FROM notification_subscriptions s
+        JOIN pharmacies p ON p.pharmacy_id = s.pharmacy_id
+        JOIN medicines m ON m.medicine_id = s.medicine_id
+        LEFT JOIN pharmacy_medicines pm
+               ON pm.pharmacy_id = s.pharmacy_id AND pm.medicine_id = s.medicine_id
+        WHERE s.customer_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE
+        ORDER BY (pm.stock_qty > 0) DESC, pm.last_updated DESC
+        LIMIT %s
+    """, (customer_id, HOME_FOLLOW_LIMIT))
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    for r in rows:
+        in_stock = r["stock_qty"] is not None and r["stock_qty"] > 0
+        r["status_key"] = "in" if in_stock else "out"
+        r["status_label"] = ("In stock" if in_stock
+                             else "Out of stock" if r["stock_qty"] is not None
+                             else "No longer listed")
+    return rows
+
+
+def get_open_pharmacies():
+    """Verified pharmacies open right now (Philippine time). Needs coordinates for the map."""
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("""
+        SELECT pharmacy_id, name, address, latitude, longitude, contact_number,
+               opening_time, closing_time, days_open
+        FROM pharmacies
+        WHERE is_deleted = FALSE AND is_verified = TRUE
+          AND opening_time IS NOT NULL AND closing_time IS NOT NULL
+          AND latitude IS NOT NULL AND longitude IS NOT NULL
+        ORDER BY name
+    """)
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    open_now = [r for r in rows
+                if is_open_now(r["opening_time"], r["closing_time"], r["days_open"])]
+    return open_now[:HOME_OPEN_LIMIT]
+
+
+@app.route("/")
+def index():
+    customer_id = session.get("customer_id")
+    is_guest = not (customer_id or session.get("staff_id") or session.get("admin_id"))
+
+    first_name, following, open_pharmacies, pins = "", [], [], []
+    if not is_guest:
+        open_pharmacies = get_open_pharmacies()
+        # the home map reads its markers from `pins`, so without this it stays blank
+        pins = [{"id": p["pharmacy_id"], "name": p["name"], "address": p["address"],
+                 "lat": float(p["latitude"]), "lng": float(p["longitude"])}
+                for p in open_pharmacies]
+    if customer_id:
+        following = get_following_for_home(customer_id)
+        name = (session.get("customer_name") or "").strip()
+        first_name = "" if "@" in name else name.split(" ")[0]   # name falls back to email
+        first_name = first_name or "there"
+
+    return render_template(
+        "index.html",
+        results=None, groups=[], multi=False, terms=[], alternatives=[],
+        pins=pins, total=0, page=1, pages=1, prev_url=None, next_url=None,
+        query="", area="", in_stock_only=False, open_now=False,
+        lat="", lng="", sort_by="relevance",
+        first_name=first_name, following=following, open_pharmacies=open_pharmacies,
+        favorite_ids=get_favorite_ids(customer_id),
+        subscribed=get_subscription_keys(customer_id),
+    )
 
 # report an issue (public form -> emailed to the PharmaFind inbox)
 
@@ -1361,7 +1501,7 @@ def find_alternatives(cur, matched):
             COUNT(DISTINCT p.pharmacy_id) AS pharmacy_count
         FROM medicines m
         JOIN pharmacy_medicines pm ON pm.medicine_id = m.medicine_id AND pm.stock_qty > 0
-        JOIN pharmacies p ON p.pharmacy_id = pm.pharmacy_id AND p.is_deleted = FALSE
+        JOIN pharmacies p ON p.pharmacy_id = pm.pharmacy_id AND p.is_deleted = FALSE AND p.is_verified = TRUE
         WHERE LOWER(TRIM(m.generic_name)) IN ({g_ph})
         AND m.medicine_id NOT IN ({e_ph})
         GROUP BY m.medicine_id, m.name, m.generic_name, m.is_prescription
@@ -1427,7 +1567,7 @@ def search():
             FROM pharmacy_medicines pm
             JOIN medicines m ON pm.medicine_id = m.medicine_id
             JOIN pharmacies p ON pm.pharmacy_id = p.pharmacy_id
-            WHERE p.is_deleted = FALSE
+            WHERE p.is_deleted = FALSE AND p.is_verified = TRUE
         """
 
         if multi:
@@ -1610,7 +1750,7 @@ def api_suggest():
         FROM medicines m
         JOIN pharmacy_medicines pm ON pm.medicine_id = m.medicine_id
         JOIN pharmacies p ON p.pharmacy_id = pm.pharmacy_id
-        WHERE p.is_deleted = FALSE
+        WHERE p.is_deleted = FALSE AND p.is_verified = TRUE
         AND (m.name LIKE %s OR m.generic_name LIKE %s)
         GROUP BY m.medicine_id, m.name, m.generic_name
         ORDER BY (m.name LIKE %s) DESC, m.name
@@ -1723,7 +1863,10 @@ def pharmacy_detail(pharmacy_id):
 
     cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
     pharmacy = cur.fetchone()
-    if not pharmacy:
+    # An unverified pharmacy is not public yet. Admins and that pharmacy's own team can still preview it.
+    can_preview = bool(session.get("admin_id")) or (
+        "staff_id" in session and session.get("staff_pharmacy_id") == pharmacy_id)
+    if not pharmacy or (not pharmacy["is_verified"] and not can_preview):
         cur.close()
         conn.close()
         return "Pharmacy not found", 404
@@ -1858,7 +2001,7 @@ def favorites():
         SELECT p.*
         FROM favorites f
         JOIN pharmacies p ON f.pharmacy_id = p.pharmacy_id
-        WHERE f.customer_id = %s AND p.is_deleted = FALSE
+        WHERE f.customer_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE
         ORDER BY f.created_at DESC
     """, (customer_id,))
     favorited = cur.fetchall()
@@ -1874,7 +2017,7 @@ def favorites():
         JOIN medicines m ON m.medicine_id = s.medicine_id
         LEFT JOIN pharmacy_medicines pm
                ON pm.pharmacy_id = s.pharmacy_id AND pm.medicine_id = s.medicine_id
-        WHERE s.customer_id = %s AND p.is_deleted = FALSE
+        WHERE s.customer_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE
         ORDER BY m.name, p.name
     """, (customer_id,))
     followed = cur.fetchall()
@@ -1914,7 +2057,7 @@ def toggle_follow(pharmacy_id, medicine_id):
         cur.execute(
             """SELECT 1 FROM pharmacy_medicines pm
                JOIN pharmacies p ON pm.pharmacy_id = p.pharmacy_id
-               WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s AND p.is_deleted = FALSE""",
+               WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE""",
             (pharmacy_id, medicine_id)
         )
         listed = cur.fetchone()
@@ -2007,7 +2150,7 @@ def account():
         FROM notification_subscriptions s
         JOIN pharmacies p ON s.pharmacy_id = p.pharmacy_id
         JOIN medicines m ON s.medicine_id = m.medicine_id
-        WHERE s.customer_id = %s AND p.is_deleted = FALSE
+        WHERE s.customer_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE
         ORDER BY m.name, p.name
     """, (session["customer_id"],))
     subscriptions = cur.fetchall()
@@ -2133,7 +2276,7 @@ def submit_review(pharmacy_id):
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
 
-    cur.execute("SELECT 1 AS ok FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
+    cur.execute("SELECT 1 AS ok FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE AND is_verified = TRUE", (pharmacy_id,))
     if not cur.fetchone():
         cur.close()
         conn.close()
@@ -2320,7 +2463,7 @@ def confirm_stock(pharmacy_id, medicine_id):
     cur.execute(
         """SELECT pm.stock_qty FROM pharmacy_medicines pm
             JOIN pharmacies p ON pm.pharmacy_id = p.pharmacy_id
-            WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s AND p.is_deleted = FALSE""",
+            WHERE pm.pharmacy_id = %s AND pm.medicine_id = %s AND p.is_deleted = FALSE AND p.is_verified = TRUE""",
         (pharmacy_id, medicine_id)
     )
     listing = cur.fetchone()
@@ -2353,7 +2496,7 @@ def confirm_stock(pharmacy_id, medicine_id):
 def staff_register():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
-    cur.execute("SELECT pharmacy_id, name FROM pharmacies WHERE is_deleted = FALSE ORDER BY name")
+    cur.execute("SELECT pharmacy_id, name FROM pharmacies WHERE is_deleted = FALSE AND is_verified = TRUE ORDER BY name")
     pharmacies = cur.fetchall()
 
     if request.method == "POST":
@@ -2469,17 +2612,22 @@ def staff_register():
         cur.close()
         conn.close()
 
+        needs_code = True
         if reapply:
             if existing["prc_license_photo"]:
                 delete_permit_photo(existing["prc_license_photo"])   # the old, rejected photo
-            if not existing["email_verified_at"]:
-                send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
-        else:
-            send_verification_email("staff", new_staff_id, email, "signup", new_email=email)
+            needs_code = not existing["email_verified_at"]
+        if needs_code:
+            send_staff_code(new_staff_id, email)
         email_owners_of_staff_request(new_staff_id)
 
-        flash("Request sent! Check your email to confirm your address. "
-              "You can log in once the pharmacy owner has approved your account AND a PharmaFind "
+        if needs_code:
+            session["staff_confirm_id"] = new_staff_id
+            flash("Request sent! We emailed a 6-digit code to confirm your email. "
+                  "After that, you can log in once the pharmacy owner has approved you AND a PharmaFind "
+                  "administrator has verified your PRC license. We'll email you when that's done.")
+            return redirect(url_for("staff_confirm_email"))
+        flash("Request sent! You can log in once the pharmacy owner has approved you AND a PharmaFind "
               "administrator has verified your PRC license. We'll email you when that's done.")
         return redirect(url_for("staff_login"))
 
@@ -2516,9 +2664,11 @@ def pharmacy_register():
         permit_photo = request.files.get("permit_photo")
 
         if (not name or not address or not fda_license_number
+                or not contact_number or not pharmacy_email
                 or not username or not email or not password
                 or not permit_photo or not permit_photo.filename):
-            flash("Pharmacy name, address, business permit photo, FDA license number, your name, email, and password are required.")
+            flash("Pharmacy name, address, contact number, business email, business permit photo, "
+                  "FDA license number, your name, login email, and password are required.")
             return render_pharmacy_register()
 
         if not valid_email(email):
@@ -2533,8 +2683,8 @@ def pharmacy_register():
             flash("Choose at least one day your pharmacy is open.")
             return render_pharmacy_register()
 
-        if (opening_time is None) != (closing_time is None):
-            flash("Enter both an opening and a closing time, or leave both empty.")
+        if opening_time is None or closing_time is None:
+            flash("Enter your opening and closing times, or tick Open 24 hours.")
             return render_pharmacy_register()
 
         error = password_error(password)
@@ -2605,13 +2755,10 @@ def pharmacy_register():
 
         send_verification_email("staff", staff_id, email, "signup", new_email=email)
 
-        session["staff_id"] = staff_id
-        session["staff_username"] = username
-        session["staff_pharmacy_id"] = pharmacy_id
-        session["staff_sv"] = 0
-        flash(f"{name} is now registered on PharmaFind. It will appear as unverified until an administrator reviews your business permit and FDA license. "
-              "We also sent a confirmation link to your email.")
-        return redirect(url_for("staff_dashboard"))
+        flash(f"{name} is now registered on PharmaFind. You can log in once an administrator has verified "
+              "your business permit and FDA license. We also sent a confirmation link to your email. "
+              "Use Check status to follow your application.")
+        return redirect(url_for("staff_login"))
 
     return render_pharmacy_register()
 
@@ -2630,6 +2777,13 @@ def staff_login():
         conn.close()
 
         if staff and check_password_hash(staff["password_hash"], password):
+            if (staff["role"] == "staff" and staff["status"] != "rejected"
+                    and not staff["email_verified_at"]):
+                session["staff_confirm_id"] = staff["user_id"]
+                send_staff_code(staff["user_id"], staff["email"], cooldown=True)
+                flash("Please confirm your email first. We sent a 6-digit code to "
+                      f"{mask_email(staff['email'])}.")
+                return redirect(url_for("staff_confirm_email"))
             if staff["status"] == "pending":
                 flash("Your account is waiting for approval from the pharmacy owner.")
                 return render_template("staff_login.html")
@@ -2641,6 +2795,9 @@ def staff_login():
                     flash("The pharmacy owner did not approve your request."
                           + (f" Reason: {reason}." if reason else "")
                           + " To apply again, use Staff sign up with this same email and your current password.")
+                return render_template("staff_login.html")
+            if staff["role"] == "owner" and owner_awaiting_verification(staff["pharmacy_id"]):
+                flash(OWNER_NOT_VERIFIED_MESSAGE)
                 return render_template("staff_login.html")
             if staff["role"] == "staff" and staff["prc_verified_at"] is None:
                 flash(PRC_NOT_VERIFIED_MESSAGE)
@@ -3041,8 +3198,10 @@ def staff_rejected():
                 delete_permit_photo(pharmacy["permit_photo"])
             cur.close()
             conn.close()
-            notify("success", "Resubmitted", "An administrator will review it again.")
-            return redirect(url_for("staff_dashboard"))
+            clear_staff_session()      # back to waiting: no login until it is verified again
+            notify("success", "Resubmitted",
+                   "An administrator will review it again. You can log in once it is verified.")
+            return redirect(url_for("staff_login"))
 
     cur.close()
     conn.close()
@@ -4749,12 +4908,14 @@ def staff_pharmacy_edit():
         payments = ",".join(k for k in PAYMENT_LABELS if k in request.form.getlist("payment"))
 
         error = None
-        if pharmacy_email and not valid_email(pharmacy_email):
+        if not contact_number:
+            error = "Please enter the pharmacy's contact number."
+        elif not pharmacy_email or not valid_email(pharmacy_email):
             error = "Please enter a valid business email address."
         elif not days_open:
             error = "Choose at least one day your pharmacy is open."
-        elif (opening_time is None) != (closing_time is None):
-            error = "Enter both an opening and a closing time, or leave both empty."
+        elif opening_time is None or closing_time is None:
+            error = "Enter your opening and closing times, or tick Open 24 hours."
         elif (lat_val is None or lng_val is None
               or not (-90 <= lat_val <= 90 and -180 <= lng_val <= 180)):
             error = "Please place a pin on the map for your pharmacy's location."
@@ -4919,6 +5080,92 @@ def notify(kind, title, body=""):
     """Staff-workspace toast. kind: 'success' | 'error' | 'info'."""
     flash(f"{title}\n{body}" if body else title, kind)
 
+# ---------- Staff email confirmation by emailed code ----------
+
+@app.route("/staff/confirm-email", methods=["GET", "POST"])
+@limiter.limit(LIMIT_CODE, methods=["POST"])
+def staff_confirm_email():
+    user_id = session.get("staff_confirm_id")
+    if not user_id:
+        return redirect(url_for("staff_login"))
+
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT user_id, email, role, email_verified_at FROM pharmacy_users WHERE user_id = %s", (user_id,))
+    user = cur.fetchone()
+
+    if not user or user["role"] != "staff" or user["email_verified_at"]:
+        cur.close()
+        conn.close()
+        session.pop("staff_confirm_id", None)
+        if user and user["email_verified_at"]:
+            flash("Your email is already confirmed. You can log in.")
+        return redirect(url_for("staff_login"))
+
+    if request.method == "POST":
+        code = re.sub(r"\D", "", request.form.get("code", ""))
+        if len(code) != 6:
+            flash("Enter the 6-digit code from your email.")
+        else:
+            code_hash = hashlib.sha256(f"{user_id}:{code}".encode()).hexdigest()
+            cur.execute(
+                """SELECT verification_id, new_email FROM email_verifications
+                    WHERE account_type = 'staff' AND account_id = %s AND purpose = 'signup_code'
+                        AND token_hash = %s AND used_at IS NULL AND expires_at > NOW()""",
+                (user_id, code_hash)
+            )
+            hit = cur.fetchone()
+            if not hit:
+                flash("That code is wrong or has expired. Check the latest email, or ask for a new code.")
+            else:
+                # Only counts if the account still uses the address the code was sent to.
+                cur.execute("UPDATE pharmacy_users SET email_verified_at = NOW() WHERE user_id = %s AND email = %s",
+                            (user_id, hit["new_email"]))
+                confirmed = cur.rowcount
+                cur.execute("UPDATE email_verifications SET used_at = NOW() WHERE verification_id = %s",
+                            (hit["verification_id"],))
+                if confirmed:
+                    log_event(cur, "account", "email_verified", ("staff", user_id, None), detail=hit["new_email"])
+                conn.commit()
+                cur.close()
+                conn.close()
+                session.pop("staff_confirm_id", None)
+                if confirmed:
+                    email_staff_if_fully_verified(user_id)
+                    flash("Email confirmed. Log in to continue. If you can't get in yet, you may still be "
+                          "waiting for the pharmacy owner's approval or the PRC license check.")
+                else:
+                    flash("That code was for an email address that is no longer on your account.")
+                return redirect(url_for("staff_login"))
+
+    cur.close()
+    conn.close()
+    return render_template("staff_confirm_email.html", masked_email=mask_email(user["email"]),
+                           code_minutes=CODE_MINUTES, cooldown=VERIFY_COOLDOWN_SECONDS)
+
+
+@app.route("/staff/confirm-email/resend", methods=["POST"])
+@limiter.limit(LIMIT_CODE_RESEND)
+def staff_confirm_email_resend():
+    user_id = session.get("staff_confirm_id")
+    if not user_id:
+        return redirect(url_for("staff_login"))
+    conn = get_connection()
+    cur = conn.cursor(dictionary=True)
+    cur.execute("SELECT email, role, email_verified_at FROM pharmacy_users WHERE user_id = %s", (user_id,))
+    user = cur.fetchone()
+    cur.close()
+    conn.close()
+    if not user or user["role"] != "staff" or user["email_verified_at"]:
+        session.pop("staff_confirm_id", None)
+        return redirect(url_for("staff_login"))
+    if send_staff_code(user_id, user["email"], cooldown=True):
+        flash("A new code is on its way. Check your inbox (and spam folder).")
+    else:
+        flash(f"A code was just sent. Please wait {VERIFY_COOLDOWN_SECONDS} seconds before asking for another.")
+    return redirect(url_for("staff_confirm_email"))
+
+
 # ---------- "Check registration status" (new) ----------
 
 @app.route("/staff/status", methods=["GET", "POST"])
@@ -4940,8 +5187,10 @@ def staff_status():
         if not u or not check_password_hash(u["password_hash"], password):
             flash("Incorrect email or password.")
         else:
+            email_hint = ("Log in to enter the 6-digit code we emailed you."
+                          if u["role"] == "staff" else "Open the confirmation link we emailed you.")
             steps = [("Email confirmed", "done" if u["email_verified_at"] else "waiting",
-                      "" if u["email_verified_at"] else "Open the confirmation link we emailed you.")]
+                      "" if u["email_verified_at"] else email_hint)]
             if u["role"] == "owner":
                 if u["is_deleted"] and u["rejection_reason"]:
                     steps.append(("Pharmacy review", "blocked", "Rejected: " + u["rejection_reason"]))

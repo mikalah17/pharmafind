@@ -25,9 +25,9 @@
             <textarea name="description" maxlength="1000" {{ 'disabled' if ro }}>{{ pharmacy.description or '' }}</textarea></label>
         <div class="sw-grid2">
             <label class="sw-field"><span>Phone number</span>
-                <input type="tel" name="contact_number" maxlength="30" value="{{ pharmacy.contact_number or '' }}" {{ 'disabled' if ro }}></label>
+                <input type="tel" name="contact_number" maxlength="30" required value="{{ pharmacy.contact_number or '' }}" {{ 'disabled' if ro }}></label>
             <label class="sw-field"><span>Business email</span>
-                <input type="email" name="pharmacy_email" maxlength="150" value="{{ pharmacy.email or '' }}" {{ 'disabled' if ro }}></label>
+                <input type="email" name="pharmacy_email" maxlength="150" required value="{{ pharmacy.email or '' }}" {{ 'disabled' if ro }}></label>
         </div>
         <p class="sw-hint">Phone and business email are shown to customers. This is separate from your private login email. The pharmacy name can't be changed here, so contact an administrator if it needs correcting.</p>
     </section>
@@ -44,9 +44,9 @@
         </div>
         <div class="sw-grid2">
             <label class="sw-field"><span>Opening time</span>
-                <input type="time" name="opening_time" id="openTime" value="{{ pharmacy.opening_time|hhmm }}" {{ 'disabled' if ro }}></label>
+                <input type="time" name="opening_time" id="openTime" required value="{{ pharmacy.opening_time|hhmm }}" {{ 'disabled' if ro }}></label>
             <label class="sw-field"><span>Closing time</span>
-                <input type="time" name="closing_time" id="closeTime" value="{{ pharmacy.closing_time|hhmm }}" {{ 'disabled' if ro }}></label>
+                <input type="time" name="closing_time" id="closeTime" required value="{{ pharmacy.closing_time|hhmm }}" {{ 'disabled' if ro }}></label>
         </div>
         <label class="sw-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if pharmacy.is_24h }} {{ 'disabled' if ro }}> Open 24 hours on the days above</label>
         <p class="sw-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>

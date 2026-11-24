@@ -226,6 +226,10 @@
                 {% if pharmacy.contact_number %}
                     <li>Phone: {{ pharmacy.contact_number }}</li>
                 {% endif %}
+                {% if pharmacy.email %}
+                    <li>Email: <a href="mailto:{{ pharmacy.email }}">{{ pharmacy.email }}</a></li>
+                {% endif %}
+                <li>Days open: {{ pharmacy.days_open|days_label }}</li>
                 {% if pharmacy.is_24h %}
                     <li>Open 24 hours</li>
                 {% elif pharmacy.opening_time is not none and pharmacy.closing_time is not none %}

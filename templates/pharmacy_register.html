@@ -54,8 +54,8 @@
                 <input type="text" name="address" id="address" value="{{ form.get('address', '') }}" placeholder="Street, barangay, city" required>
             </label>
             <div class="pr-row">
-                {{ field('Contact number', 'contact_number', form.get('contact_number', ''), 'tel', 'maxlength="30" placeholder="(02) 8123 4567"') }}
-                {{ field('Business email', 'pharmacy_email', form.get('pharmacy_email', ''), 'email', 'maxlength="150" placeholder="hello@example.ph"') }}
+                {{ field('Contact number', 'contact_number', form.get('contact_number', ''), 'tel', 'maxlength="30" required placeholder="(02) 8123 4567"') }}
+                {{ field('Business email', 'pharmacy_email', form.get('pharmacy_email', ''), 'email', 'maxlength="150" required placeholder="hello@example.ph"') }}
             </div>
             <label class="pr-field">
                 <span>Description</span>
@@ -76,8 +76,8 @@
         {% endfor %}
     </div>
     <div class="pr-row">
-        {{ field('Opening time', 'opening_time', form.get('opening_time', ''), 'time', 'id="openTime"') }}
-        {{ field('Closing time', 'closing_time', form.get('closing_time', ''), 'time', 'id="closeTime"') }}
+        {{ field('Opening time', 'opening_time', form.get('opening_time', ''), 'time', 'id="openTime" required') }}
+        {{ field('Closing time', 'closing_time', form.get('closing_time', ''), 'time', 'id="closeTime" required') }}
     </div>
     <label class="pr-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if form.get('is_24h') }}><span>Open 24 hours on the days above</span></label>
     <p class="pr-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>
