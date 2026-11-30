@@ -13,7 +13,7 @@
 
 <div class="pf-container">
 
-    {# ---------- hero ---------- #}
+    {# hero: name, badges, actions #}
     <header class="pf-hero">
         <div class="pf-hero-media">
             {% if pharmacy.cover %}
@@ -102,7 +102,7 @@
 
     <div class="pf-ph-grid">
 
-        {# ---------- left column ---------- #}
+        {# left column: about and inventory #}
         <div>
             {% if pharmacy.description or has_tags %}
                 <h2 class="pf-sec-title">About this pharmacy</h2>
@@ -148,7 +148,6 @@
                     {% set in_stock = l.stock_qty > 0 %}
                     <article class="pf-med"
                              data-name="{{ (l.name ~ ' ' ~ (l.generic_name or ''))|lower }}"
-                             data-title="{{ l.name|lower }}"
                              data-stock="{{ 1 if in_stock else 0 }}">
                         <div class="pf-med-top">
                             <div>
@@ -211,7 +210,7 @@
             {% endif %}
         </div>
 
-        {# ---------- right column ---------- #}
+        {# right column: address, map, contact, gallery #}
         <aside>
             <h2 class="pf-aside-title">Plan your visit</h2>
             <p class="pf-aside-addr">{{ pharmacy.address }}</p>
@@ -253,7 +252,7 @@
 
     <hr class="pf-rule">
 
-    {# ---------- reviews ---------- #}
+    {# reviews: list, reply, report, form #}
     <section>
         <h2 class="pf-sec-title">Ratings &amp; reviews</h2>
         <div class="pf-rv-head">
@@ -369,8 +368,7 @@
 
 {% block scripts %}
     <script>
-        // "Call pharmacy": the first click shows the number instead of dialing.
-        // Phones: click again to call. Computers: click again to copy the number.
+        // phone: first click reveals the number, second calls (mobile) or copies (desktop)
         (function () {
             var btn = document.getElementById("showPhone");
             if (!btn) return;
@@ -400,7 +398,7 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
     (function () {
-        // ---- inventory search / filter (in the browser, nothing is sent to the server) ----
+        // inventory search and stock filter
         var list = document.getElementById('invList');
         if (list) {
             var q = document.getElementById('invQ');
@@ -426,7 +424,7 @@
             filter.addEventListener('change', apply);
         }
 
-        // ---- "See all reviews" ----
+        // show hidden reviews
         var more = document.getElementById('moreReviews');
         if (more) {
             more.addEventListener('click', function () {
@@ -435,7 +433,7 @@
             });
         }
 
-        // ---- mini map ----
+        // mini map with pin
         var mapEl = document.getElementById('miniMap');
         if (mapEl && window.L) {
             var data = {{ {
@@ -451,7 +449,6 @@
                 maxZoom: 20
             }).addTo(map);
 
-            // plain map-pin icon: no price or text, so it looks the same for every pharmacy
             var pinSvg =
                 '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42" aria-hidden="true">' +
                 '<path d="M16 1C8.3 1 2 7.2 2 14.8 2 25 16 41 16 41s14-16 14-26.2C30 7.2 23.7 1 16 1z" ' +

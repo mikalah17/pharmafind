@@ -1,12 +1,3 @@
-{#
-  PharmaFind staff workspace shell: top bar, sidebar, footer, flash area.
-  Child pages set {% set active_nav = 'dashboard' | 'inventory' | 'disputed' | 'reviews' | 'profile' %}
-  and fill the blocks: title, head, content, scripts.
-  Needs staff_shell() from the context processor in app.py.
-
-  The TOP BAR uses the same markup and classes (pfa-*, pf-brand, pf-notif) as
-  admin_base.html, so the admin and staff top bars look identical.
-#}
 {% macro ico(n) -%}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if n == 'dashboard' -%}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/>
@@ -183,7 +174,6 @@ document.addEventListener('keydown', function (e) {
 });
 
 (function () {
-    // ----- styled confirm (replaces window.confirm for forms with data-confirm) -----
     var dlg = document.getElementById('pf-confirm');
     if (dlg) {
         var title = dlg.querySelector('#pf-confirm-title'), body = dlg.querySelector('#pf-confirm-body'),
@@ -218,7 +208,7 @@ document.addEventListener('keydown', function (e) {
         dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close('no'); });
     }
 
-    // ----- toasts -----
+    // toastsss
     var box = document.getElementById('sw-toasts');
     if (!box) return;
     function dismiss(t) {

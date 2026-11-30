@@ -1,15 +1,4 @@
-/* ============================================================
-   PharmaFind — staff.css
-   Staff workspace shell (sidebar, content) and the workspace pages:
-   dashboard, inventory, disputed, reviews, pharmacy profile.
-   Loaded by staff_base.html after admin.css. Tokens fall back to plain
-   values if --pf-* variables are not defined.
-
-   NOTE: the TOP BAR is no longer styled here. It uses the admin classes
-   (pfa-topbar, pf-brand, pfa-bell, pfa-user, ...) from admin.css so the
-   admin and staff top bars are identical. The few rules that stop the
-   staff link styles leaking into it are in "shared top bar" below.
-   ============================================================ */
+/* staff workspace, the top bar uses the admin classes from admin.css */
 
 .sw {
     --sw-blue: var(--pf-blue, #0a72c8);
@@ -33,14 +22,14 @@
 .sw h1, .sw h2, .sw h3, .sw p { margin: 0; }
 .sw-side { line-height: 1.5; }
 
-/* ---------- shared top bar (same look as the admin top bar) ---------- */
+/* shared top bar (same look as the admin top bar) */
 .sw .pfa-topbar { font-family: var(--pf-font-display); font-size: 16px; line-height: 1.5; }
 .sw .pfa-topbar a:hover { text-decoration: none; }
 .sw .pfa-topbar .pf-brand { color: var(--pf-blue); }
 .sw .pfa-topbar .pfa-user-menu a { color: var(--pf-ink); }
 .sw .pfa-topbar .pfa-user-menu a:hover { background: #f1fafc; }
 
-/* ---------- layout and sidebar ---------- */
+/* layout and sidebar */
 .sw-layout { display: grid; grid-template-columns: 309px minmax(0, 1fr); min-height: calc(100vh - 66px); }
 .sw-side {
     position: sticky; top: 66px; align-self: start; height: calc(100vh - 66px);
@@ -75,16 +64,16 @@
     border-top: 1px solid #eef3f7; font-size: 11.5px; color: var(--sw-ink2);
 }
 
-/* ---------- headings ---------- */
+/* headings */
 .sw-head h1 { font-size: 38px; font-weight: 600; color: var(--sw-blue); line-height: 1.15; }
 .sw-sub { margin-top: 8px; color: var(--sw-ink2); font-size: 16px; }
-.sw-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+
 .sw-note-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 26px 0 22px; }
 .sw-note-title { color: var(--sw-blue); }
 .sw-note-title.is-warn { color: var(--sw-amber); }
 .sw-note { margin-top: 2px; font-size: 14.5px; }
 
-/* ---------- cards, buttons, pills ---------- */
+/* cards, buttons, pills */
 .sw-card { padding: 26px 30px; border: 1.5px solid var(--sw-line); border-radius: 26px; background: #fff; }
 .sw-card h2 { font-size: 21px; font-weight: 500; color: var(--sw-navy); }
 .sw-card.is-blue h2 { color: var(--sw-blue); }
@@ -110,7 +99,7 @@
 .sw-pill.is-red { background: #fdeaec; color: var(--sw-red); }
 .sw-pill.is-amber { background: #fff4de; color: var(--sw-amber); }
 
-/* ---------- dashboard ---------- */
+/* dashboard */
 .sw-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px; margin: 30px 0 18px; }
 .sw-stat { padding: 20px 22px 22px; border: 1.5px solid var(--sw-line); border-radius: 24px; }
 .sw-stat-label { font-size: 14px; color: var(--sw-ink2); }
@@ -137,12 +126,11 @@
 .sw-log td { padding: 11px 12px; border-top: 1px solid #e3edf3; vertical-align: top; }
 .sw-log td.when { color: var(--sw-blue); }
 
-/* ---------- tables, tabs, filters ---------- */
+/* tables, tabs, filters */
 .sw-tabs { display: flex; gap: 28px; margin: 18px 0 16px; border-bottom: 1px solid #dbe6ee; }
 .sw-tabs a { padding: 8px 2px 12px; color: var(--sw-ink2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .sw-tabs a.is-active { color: var(--sw-blue); border-color: var(--sw-blue); }
 .sw-tabs a:hover { text-decoration: none; }
-.sw-tabs.is-end a:last-child { margin-left: auto; }
 
 .sw-filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 18px; }
 .sw-filters label { display: block; flex: 1; min-width: 220px; font-size: 13px; font-weight: 500; }
@@ -165,34 +153,28 @@
 .sw-table .actions form { display: inline; }
 .sw-linkbtn { padding: 0 6px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--sw-blue); cursor: pointer; }
 .sw-linkbtn.is-red { color: var(--sw-red); }
-.sw-editrow td { background: #f7fbfd; }
-.sw-editform { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
-.sw-editform label { font-size: 12.5px; color: var(--sw-ink2); }
-.sw-editform input { display: block; width: 130px; margin-top: 4px; padding: 8px 10px; border: 1.5px solid var(--sw-line); border-radius: 10px; font: inherit; }
 
 .sw-pager { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; font-size: 13px; color: var(--sw-ink2); }
 .sw-pager a.is-off { visibility: hidden; }
 
-
-
-/* ---------- disputed listings ---------- */
+/* disputed listings */
 .sw-dispute { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin-top: 14px; border: 1.5px solid var(--sw-line); border-radius: 18px; }
 .sw-dispute-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 16px; color: var(--sw-navy); }
 .sw-dispute-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .sw-dispute-actions form { margin: 0; }
 .sw-dispute-more { flex-basis: 100%; padding: 10px 14px; border-radius: 12px; background: #f7fbfd; font-size: 14px; }
 
-/* ---------- reviews ---------- */
+/* reviews */
 .sw-infobox { display: flex; gap: 12px; margin: 22px 0 6px; padding: 14px 18px; border-radius: 14px; background: var(--sw-soft); }
 .sw-infobox strong { display: block; font-weight: 500; }
 .sw-infobox span { font-size: 12.5px; color: var(--sw-ink2); }
 .sw-review { margin-top: 18px; padding: 24px 26px; border: 1.5px solid var(--sw-line); border-radius: 22px; }
 .sw-review h3 { font-size: 22px; font-weight: 500; color: var(--sw-navy); }
 .sw-review-meta { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
-.sw-stars { padding: 3px 12px; border-radius: 999px; background: #fff3e3; color: var(--sw-amber); font-size: 12.5px; }
+
 .sw-review-date { margin-bottom: 12px; font-size: 13px; color: var(--sw-ink2); }
 
-/* ---------- pharmacy profile form ---------- */
+/* pharmacy profile form */
 .sw-section + .sw-section { margin-top: 26px; }
 .sw-field { display: block; margin-top: 16px; padding: 12px 16px 12px; border: 1.5px solid var(--sw-line); border-radius: 14px; background: #fff; }
 .sw-field > span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--sw-blue); }
@@ -219,13 +201,13 @@
 .sw-preview { display: block; max-width: 220px; max-height: 120px; margin-top: 10px; border-radius: 10px; object-fit: cover; }
 .sw-savebar { margin-top: 26px; }
 
-/* ---------- inventory dialog ---------- */
+/* inventory dialog */
 .sw dialog { width: min(560px, calc(100vw - 32px)); padding: 26px 28px; border: 0; border-radius: 22px; box-shadow: 0 20px 60px rgba(20, 48, 77, .35); }
 .sw dialog::backdrop { background: rgba(20, 48, 77, .45); }
 .sw dialog h2 { margin-bottom: 8px; font-size: 22px; color: var(--sw-blue); }
 .sw-dialog-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
 
-/* ---------- small screens ---------- */
+/* small screens */
 @media (max-width: 1000px) {
     .sw-layout { grid-template-columns: minmax(0, 1fr); }
     .sw-side { position: static; height: auto; padding: 18px 16px; }
@@ -241,13 +223,13 @@
     .sw-foot { flex-direction: column; padding: 16px; }
 }
 
-/* ---------- activity log ---------- */
-/* No outer border on this card: the filter boxes and the table carry the structure. */
+/* activity log */
+/* no outer border on this card: the filter boxes and the table carry the structure. */
 .sw-logcard { margin-top: 26px; padding: 0; border: 0; border-radius: 0; background: transparent; }
 
 .sw-logfilters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 22px; align-items: start; }
 
-/* filter boxes are <details>, so they open and close without JavaScript */
+/* filter boxes are <details>, so they open and close without javascript */
 .sw-fbox { position: relative; display: block; padding: 10px 16px 11px; border: 1.5px solid var(--sw-line); border-radius: 10px; background: #fff; }
 .sw-fbox[open] { border-color: var(--sw-blue); box-shadow: 0 0 0 3px rgba(10, 114, 200, .12); }
 .sw-fbox > summary { list-style: none; cursor: pointer; }
@@ -309,8 +291,7 @@
     .sw-dd-list.sw-cal { left: 0; right: auto; }
 }
 
-/* ============ shared UI: focus, toasts, confirm dialog, pager ============ */
-
+/* shared ui: focus, toasts, confirm dialog, pager */
 /* keyboard focus */
 .sw :focus-visible { outline: 3px solid var(--sw-blue); outline-offset: 2px; }
 .sw-side :focus-visible { outline-color: #fff; }          /* sidebar is blue */
@@ -411,7 +392,7 @@
 .sw-reviews-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; font-size: 13px; color: var(--sw-ink2); }
 .sw .sr-only, .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* ---------- dispute details (step 5) ---------- */
+/* dispute details */
 .sw-notewrap { margin: 26px 0 22px; }
 .sw-dispute-name { font-weight: 500; }
 .sw-dispute-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 22px; margin: 0; }
@@ -419,21 +400,20 @@
 .sw-dispute-facts dd { margin: 2px 0 0; font-size: 15px; color: var(--sw-navy); }
 .sw dialog.sw-dispdialog { width: min(520px, calc(100vw - 32px)); }
 
-/* ---------- activity log search + people filter (step 6) ---------- */
+/* activity log search + people filter */
 .sw-logsearch { display: flex; gap: 10px; margin: 0 0 14px; }
 .sw-logsearch input[type="search"] { flex: 1; min-width: 0; padding: 11px 16px; border: 1.5px solid var(--sw-line); border-radius: 10px; background: #fff; font: inherit; font-size: 15px; color: var(--sw-ink); }
 .sw-logsearch input[type="search"]:focus { outline: 0; border-color: var(--sw-blue); }
 .sw-dd-list.sw-dd-scroll { max-height: 300px; overflow-y: auto; }
 
-/* sidebar count badges (Disputed listings, Staff requests) */
+/* sidebar count badges (disputed listings, staff requests) */
 .sw-nav .sw-nav-badge {
     margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px;
     background: #fff; color: var(--sw-blue); font-size: 12px; font-weight: 600; letter-spacing: 0; text-align: center;
 }
 .sw-nav a.is-active .sw-nav-badge { background: var(--sw-blue); color: #fff; }
 
-/* ---------- small helpers that replaced inline style="" attributes ----------
-   !important keeps them winning over card/heading rules, like the inline styles did. */
+/* helpers replacing inline styles, !important keeps them winning over card and heading rules */
 .sw-mt-12 { margin-top: 12px !important; }
 .sw-mt-14 { margin-top: 14px !important; }
 .sw-mt-16 { margin-top: 16px !important; }
@@ -443,7 +423,7 @@
 .sw-small-note { font-size: .7em !important; }
 .sw-ready-title { margin-top: 20px !important; font-size: 23px !important; font-weight: 500 !important; color: var(--sw-navy) !important; }
 
-/* ---------- staff requests / team pages (moved from _team_shared.html) ---------- */
+/* staff requests / team pages */
     .sw-req-notice { margin: 22px 0 22px; }
     .sw-req-notice .sw-note-title { font-size: 14.5px; }
     .sw-req-card + .sw-req-card { margin-top: 30px; }
@@ -500,7 +480,7 @@
         .sw-req-doc { padding: 22px 18px; }
     }
 
-/* ---------- phone menu for the staff workspace (sidebar panel under the shared top bar) ---------- */
+/* phone menu for the staff workspace (sidebar panel under the shared top bar) */
 @media (max-width: 1000px) {
     /* sidebar: hidden until the menu button is tapped, then a panel under the top bar */
     .sw-side {

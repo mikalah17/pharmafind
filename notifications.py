@@ -1,29 +1,6 @@
 """
-notifications.py - Email alerts for PharmaFind
-
-Customers follow a specific medicine at a specific pharmacy branch. When that
-listing goes back in stock or goes out of stock,
-every follower who has email alerts turned on (and has confirmed their email)
-gets one email.
-
-Administrators also get an email whenever a customer reports a pharmacy or a
-review (see notify_admins_of_report). Admins need an email saved on their
-account page for this to reach them.
-
-The person who filed a report gets two emails about it: one right away saying it
-was received (notify_reporter_of_report_received), and one after an admin has
-dealt with it (notify_reporters_of_outcome). Both only go to confirmed email
-addresses, the same rule the stock alerts follow.
-
-Pharmacy staff get one email when their account is fully set up: their email is
-confirmed, the pharmacy owner has approved them, and an admin has verified their PRC
-license (see notify_staff_fully_verified). They also get an email if the owner declines
-their request or removes them (notify_staff_access_ended), and the pharmacy owner gets
-one when someone asks to join (notify_owners_of_staff_request).
-
-Emails are sent through SMTP (e.g. Gmail) if SMTP_USER and SMTP_PASSWORD are
-set in .env, otherwise through SendGrid if its key is set, otherwise they are
-printed to the console.
+email sending for pharmafind: stock alerts, report updates, staff approval and issue reports.
+sends through smtp if smtp_user and smtp_password are in .env, otherwise sendgrid, otherwise prints to the console.
 """
 
 import base64
@@ -49,8 +26,7 @@ SMTP_FROM = os.environ.get("SMTP_FROM") or SMTP_USER
 
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
 
-# Don't email the same person about the same listing more than once per 10 minutes,
-# so a staff member fixing a typo doesn't send two emails back to back.
+# no repeat email to the same person about the same listing within this window
 THROTTLE_MINUTES = 10
 
 _serializer = URLSafeSerializer(os.environ.get("SECRET_KEY", ""), salt="unsubscribe")
@@ -61,7 +37,7 @@ def make_unsubscribe_token(customer_id, pharmacy_id, medicine_id):
 
 
 def read_unsubscribe_token(token):
-    """Returns (customer_id, pharmacy_id, medicine_id), or None if the token is bad."""
+    """returns (customer_id, pharmacy_id, medicine_id), or none if the token is bad."""
     try:
         customer_id, pharmacy_id, medicine_id = _serializer.loads(token)
         return int(customer_id), int(pharmacy_id), int(medicine_id)
@@ -70,9 +46,9 @@ def read_unsubscribe_token(token):
 
 
 def _send_email(to_email, subject, body_text, reply_to=None, attachments=None):
-    """Sends one email. Tries SMTP, then SendGrid, then prints to the console.
+    """sends one email. tries smtp, then sendgrid, then prints to the console.
 
-    reply_to: optional address that "Reply" should go to.
+    reply_to: optional address that "reply" should go to.
     attachments: optional list of (filename, mimetype, bytes), e.g. ("shot.png", "image/png", data).
     """
     if SMTP_USER and SMTP_PASSWORD:
@@ -126,7 +102,7 @@ def _send_email(to_email, subject, body_text, reply_to=None, attachments=None):
             return False
         return True
 
-    print(f"[notifications] Email not configured -- would have emailed {to_email}:")
+    print(f"[notifications] email not configured, would have emailed {to_email}:")
     print(f"  Subject: {subject}")
     print(f"  {body_text}")
     return False
@@ -144,7 +120,7 @@ def _recently_notified(cur, customer_id, pharmacy_id, medicine_id):
 
 
 def _describe_change(medicine_name, pharmacy_name, old_in, new_in):
-    """Returns (subject, lines), or None when the change isn't worth an email."""
+    """returns (subject, lines), or none when the change isn't worth an email."""
     if new_in and not old_in:
         headline = "is back in stock"
     elif old_in and not new_in:
@@ -152,14 +128,14 @@ def _describe_change(medicine_name, pharmacy_name, old_in, new_in):
     else:
         return None
 
-    lines = [f"{medicine_name} at {pharmacy_name} {headline}.", ""]
-    lines.append(f"Status: {'In Stock' if new_in else 'Out of Stock'}")
+    lines = [f"{medicine_name} at {pharmacy_name} {headline}.", "",
+             f"Status: {'In Stock' if new_in else 'Out of Stock'}"]
 
     return f"{medicine_name} {headline} at {pharmacy_name}", lines
 
 
 def notify_stock_change(pharmacy_id, medicine_id, old_stock_qty, new_stock_qty):
-    """Emails everyone following this medicine at this pharmacy, if the change matters."""
+    """emails everyone following this medicine at this pharmacy, if the change matters."""
     old_in = bool(old_stock_qty and old_stock_qty > 0)
     new_in = bool(new_stock_qty and new_stock_qty > 0)
 
@@ -184,7 +160,7 @@ def notify_stock_change(pharmacy_id, medicine_id, old_stock_qty, new_stock_qty):
             return
         subject, lines = change
 
-        # Only confirmed addresses get alerts, so nobody is emailed by someone else's typo.
+        # only confirmed addresses get alerts, so nobody is emailed by someone else's typo.
         cur.execute(
             """SELECT c.customer_id, c.email
                FROM notification_subscriptions s
@@ -221,8 +197,8 @@ def notify_stock_change(pharmacy_id, medicine_id, old_stock_qty, new_stock_qty):
 
 
 def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
-    """Emails every administrator who has an email saved, about one new report.
-    The reporter's identity is left out on purpose; admins see it on the dashboard."""
+    """emails every administrator who has an email saved, about one new report.
+    the reporter's identity is left out on purpose; admins see it on the dashboard."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -234,24 +210,14 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
         cur.execute("SELECT email FROM admins WHERE email IS NOT NULL AND email <> ''")
         admin_emails = [row["email"] for row in cur.fetchall()]
         if not admin_emails:
-            print("[notifications] New report, but no administrator has an email saved, so no alert was sent.")
+            print("[notifications] new report, but no administrator has an email saved, so no alert was sent.")
             return
 
-        if target_type == "pharmacy":
-            cur.execute("SELECT name FROM pharmacies WHERE pharmacy_id = %s", (target_id,))
+        what = _describe_report_target(cur, target_type, target_id)
+        extra = []
+        if target_type != "pharmacy":
+            cur.execute("SELECT rating, comment FROM reviews WHERE review_id = %s", (target_id,))
             row = cur.fetchone()
-            what = f"the pharmacy \"{row['name']}\"" if row else "a pharmacy"
-            extra = []
-        else:
-            cur.execute(
-                """SELECT r.rating, r.comment, p.name
-                   FROM reviews r JOIN pharmacies p ON r.pharmacy_id = p.pharmacy_id
-                   WHERE r.review_id = %s""",
-                (target_id,)
-            )
-            row = cur.fetchone()
-            what = f"a review of \"{row['name']}\"" if row else "a review"
-            extra = []
             if row:
                 snippet = (row["comment"] or "(no comment)")[:300]
                 extra = [f"Review ({row['rating']} stars): {snippet}", ""]
@@ -269,9 +235,7 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
         lines.append(f"Details: {comment[:500]}")
     lines.append("")
     lines += extra
-    lines += [
-        f"Review it on the dashboard: {APP_BASE_URL}/admin/dashboard",
-    ]
+    lines.append(f"Review it on the dashboard: {APP_BASE_URL}/admin/dashboard")
     body = "\n".join(lines)
     subject = f"PharmaFind: new report ({reason})"
 
@@ -279,19 +243,17 @@ def notify_admins_of_report(report_id, target_type, target_id, reason, comment):
         _send_email(email, subject, body)
 
 
-# ---------------------------------------------------------------------------
-# Emails to the customer who filed a report
-# ---------------------------------------------------------------------------
+# emails to the customer who filed a report
 
 def report_reference(report_id, created_at=None):
-    """Reference number shown to people, e.g. PF-2026-000007. Built from the report id
+    """reference number shown to people, e.g. pf-2026-000007. built from the report id
     and the year it was filed, so nothing extra is stored in the database."""
     year = (created_at or datetime.now()).year
     return f"PF-{year}-{int(report_id):06d}"
 
 
 def _describe_report_target(cur, target_type, target_id):
-    """Short phrase for what was reported, e.g. 'the pharmacy "Botica X"'."""
+    """short phrase for what was reported, e.g. 'the pharmacy "botica x"'."""
     if target_type == "pharmacy":
         cur.execute("SELECT name FROM pharmacies WHERE pharmacy_id = %s", (target_id,))
         row = cur.fetchone()
@@ -308,7 +270,7 @@ def _describe_report_target(cur, target_type, target_id):
 
 
 def _load_reports_for_email(cur, report_ids):
-    """The report plus the reporter's email, for the given report ids."""
+    """the report plus the reporter's email, for the given report ids."""
     report_ids = [int(r) for r in report_ids]
     if not report_ids:
         return []
@@ -330,7 +292,7 @@ def _salutation(full_name):
 
 
 def notify_reporter_of_report_received(report_id):
-    """Tells the customer we got their report and that the admins will review it."""
+    """tells the customer we got their report and that the admins will review it."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -338,7 +300,7 @@ def notify_reporter_of_report_received(report_id):
         if not rows:
             return
         report = rows[0]
-        # Same rule as the stock alerts: never email an address nobody has confirmed.
+        # same rule as the stock alerts: never email an address nobody has confirmed.
         if not report["email_verified_at"]:
             return
         what = _describe_report_target(cur, report["target_type"], report["target_id"])
@@ -369,10 +331,10 @@ def notify_reporter_of_report_received(report_id):
 
 
 def notify_reporters_of_outcome(report_ids, outcome):
-    """Emails each reporter what the admin decided.
+    """emails each reporter what the admin decided.
 
     outcome is 'dismissed' (no action needed) or 'action_taken' (the pharmacy or
-    review was removed). Rejected/removed reasons are not shared with the reporter."""
+    review was removed). rejected/removed reasons are not shared with the reporter."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     emails = []
@@ -414,7 +376,7 @@ def notify_reporters_of_outcome(report_ids, outcome):
         cur.close()
         conn.close()
 
-    # Send after the database connection is closed, and keep going if one fails.
+    # send after the database connection is closed, and keep going if one fails.
     for to_email, ref, body in emails:
         try:
             _send_email(to_email, f"PharmaFind: Update on your report ({ref})", body)
@@ -422,18 +384,16 @@ def notify_reporters_of_outcome(report_ids, outcome):
             print(f"[notifications] Could not send report outcome email: {exc}")
 
 
-# ---------------------------------------------------------------------------
-# Email to a staff member once their account is fully set up
-# ---------------------------------------------------------------------------
+# email to a staff member once their account is fully set up
 
 def notify_staff_fully_verified(user_id):
-    """Emails a staff member once all three things are true:
+    """emails a staff member once all three things are true:
       1. they confirmed their email address,
       2. the pharmacy owner approved them, and
-      3. a PharmaFind admin verified their PRC license.
+      3. a pharmafind admin verified their prc license.
 
-    Safe to call after any of those steps: if something is still missing it does nothing.
-    It only ever sends once per person (it leaves a marker row in activity_log, so an admin
+    safe to call after any of those steps: if something is still missing it does nothing.
+    it only ever sends once per person (it leaves a marker row in activity_log, so an admin
     un-verifying and re-verifying doesn't send a second email)."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
@@ -462,7 +422,7 @@ def notify_staff_fully_verified(user_id):
         if cur.fetchone():
             return
 
-        # Write the marker first, so two steps finishing at the same moment can't both send.
+        # write the marker first, so two steps finishing at the same moment can't both send.
         cur.execute(
             """INSERT INTO activity_log (category, action, actor_type, pharmacy_id, target_type, target_id)
                VALUES ('team', 'staff_setup_emailed', 'system', %s, 'staff', %s)""",
@@ -487,7 +447,7 @@ def notify_staff_fully_verified(user_id):
         ])
         sent = _send_email(staff["email"], "PharmaFind: Your staff account is verified", body)
         if not sent:
-            # Nothing went out, so remove the marker and let a later step try again.
+            # nothing went out, so remove the marker and let a later step try again.
             cur.execute("DELETE FROM activity_log WHERE log_id = %s", (marker_id,))
             conn.commit()
     finally:
@@ -495,14 +455,12 @@ def notify_staff_fully_verified(user_id):
         conn.close()
 
 
-# ---------------------------------------------------------------------------
-# Emails about staff requests: to the owner, and to staff who lose access
-# ---------------------------------------------------------------------------
+# emails about staff requests: to the owner, and to staff who lose access
 
 def notify_owners_of_staff_request(user_id):
-    """Tells the pharmacy's owner that someone asked to join as staff.
-    Goes to every owner of that pharmacy whose email is confirmed. It names only the
-    username; the owner sees the rest on the Team page."""
+    """tells the pharmacy's owner that someone asked to join as staff.
+    goes to every owner of that pharmacy whose email is confirmed. it names only the
+    username; the owner sees the rest on the team page."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -545,9 +503,9 @@ def notify_owners_of_staff_request(user_id):
 
 
 def notify_staff_access_ended(user_id, previous_status):
-    """Emails a staff member whose request the owner declined (previous_status 'pending')
+    """emails a staff member whose request the owner declined (previous_status 'pending')
     or who the owner removed from the team (previous_status 'approved').
-    Only goes to a confirmed email address, like the other emails."""
+    only goes to a confirmed email address, like the other emails."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     try:
@@ -586,20 +544,18 @@ def notify_staff_access_ended(user_id, previous_status):
     ])
     _send_email(staff["email"], subject, body)
 
-# ---------------------------------------------------------------------------
-# "Report an Issue" page: goes to the PharmaFind inbox, replies go to the user
-# ---------------------------------------------------------------------------
+# "report an issue" page: goes to the pharmafind inbox, replies go to the user
 
 ISSUE_REPORT_EMAIL = os.environ.get("ISSUE_REPORT_EMAIL", "pharmafind.ph@gmail.com")
 
 
 def send_issue_report(reference, name, email, category, page, message,
                       account_label=None, screenshot=None):
-    """Emails one issue report to the PharmaFind inbox.
+    """emails one issue report to the pharmafind inbox.
 
-    Reply-To is set to the user's address, so pressing Reply in Gmail answers the
+    reply-to is set to the user's address, so pressing reply in gmail answers the
     user directly. screenshot is optional: (filename, mimetype, bytes).
-    Returns True if the email was sent."""
+    returns true if the email was sent."""
     def one_line(value):
         return " ".join(str(value or "").split())
 
@@ -614,7 +570,7 @@ def send_issue_report(reference, name, email, category, page, message,
     if page:
         lines.append(f"Page: {page}")
     lines.append(f"Screenshot: {'attached' if screenshot else 'none'}")
-    lines += ["", "Message:", message, "", "-" * 40,
+    lines += ["", "Message:", message, "",
               "Press Reply to answer the user directly (Reply-To is set to their email)."]
 
     subject = f"[PharmaFind Issue {reference}] {category}"

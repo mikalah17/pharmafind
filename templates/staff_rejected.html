@@ -7,7 +7,6 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='staff_auth.css') }}">
 {% endblock %}
 
-{# Toasts instead of the plain flash line (same look as the staff workspace) #}
 {% block flash %}
 <div class="sw-toasts" id="sw-toasts" aria-live="polite">
     {% for cat, m in get_flashed_messages(with_categories=true) %}

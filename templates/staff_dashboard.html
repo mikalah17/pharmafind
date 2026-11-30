@@ -15,6 +15,7 @@
     {% endif %}
 </header>
 
+{# stats: listed medicines, disputed listings, ratings #}
 <section class="sw-stats">
     <article class="sw-stat">
         <p class="sw-stat-label">Listed medicines</p>
@@ -36,7 +37,7 @@
 </section>
 
 <div class="sw-cols">
-    {# ---------- needs attention ---------- #}
+    {# needs attention #}
     <section class="sw-card">
         <div class="sw-card-head">
             <h2>Needs Attention</h2>
@@ -57,7 +58,7 @@
         {% endif %}
     </section>
 
-    {# ---------- right column, first card ---------- #}
+    {# staff summary, owner only #}
     {% if is_owner %}
     <section class="sw-card">
         <h2 class="is-big">Current pharmacy staff</h2>
@@ -71,7 +72,7 @@
     </section>
     {% endif %}
 
-    {# ---------- recent activity ---------- #}
+    {# recent activity, full width for non owners #}
     <section class="sw-card {{ '' if is_owner else 'is-wide' }}">
         <h2>Recent activity</h2>
         {% if activity %}
@@ -95,7 +96,7 @@
         {% endif %}
     </section>
 
-    {# ---------- public profile ---------- #}
+    {# public profile status and essentials checklist #}
     <section class="sw-card">
         <h2 class="is-big">{{ 'Your public profile' if is_owner else 'Your pharmacy profile' }}</h2>
         <p class="sw-mt-16">

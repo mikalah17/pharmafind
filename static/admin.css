@@ -1,8 +1,4 @@
-/* ============================================================
-   PharmaFind — admin / new design system (from Figma)
-   Loaded only by the redesigned admin templates, so the
-   existing style.css pages are untouched.
-   ============================================================ */
+/* admin design system, also holds the shared tokens */
 
 @import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap");
 
@@ -45,7 +41,7 @@ body.pf {
     color: transparent;
 }
 
-/* ---------- top bar (public / auth pages) ---------- */
+/* top bar (public / auth pages) */
 
 .pf-topbar {
     display: flex;
@@ -90,7 +86,7 @@ body.pf {
 }
 .pf-btn-outline:hover { background: #f1fafc; }
 
-/* ---------- auth layout ---------- */
+/* auth layout */
 
 .pf-auth-main {
     flex: 1;
@@ -232,7 +228,7 @@ body.pf {
     color: var(--pf-ink);
 }
 
-/* ---------- dark footer ---------- */
+/* dark footer */
 
 .pf-footer {
     padding: 28px 60px 24px;
@@ -262,10 +258,7 @@ body.pf {
 .pf-footer-note { margin: 18px 0 22px; font-size: 12.5px; opacity: 0.92; }
 .pf-footer-copy { margin: 0; font-size: 12.5px; opacity: 0.92; }
 
-/* ============================================================
-   ADMIN SHELL  —  append this to the bottom of admin.css
-   (top bar, sidebar, main column, footer, flash)
-   ============================================================ */
+/* admin shell */
 
 :root {
     --pfa-sidebar-w: 309px;
@@ -278,7 +271,7 @@ body.pf {
 
 .pfa-icon { width: 20px; height: 20px; flex: none; }
 
-/* ---------- top bar ---------- */
+/* top bar */
 
 .pfa-topbar {
     position: sticky;
@@ -367,7 +360,7 @@ body.pf {
 }
 .pfa-user-menu a:hover { background: #f1fafc; }
 
-/* ---------- shell layout ---------- */
+/* shell layout */
 
 .pfa-shell { flex: 1; display: flex; min-height: 0; }
 
@@ -436,7 +429,7 @@ body.pf {
 .pfa-sidebar-foot span { margin: 0 4px; }
 .pfa-sidebar-foot a:hover { color: #fff; text-decoration: underline; }
 
-/* ---------- main column ---------- */
+/* main column */
 
 .pfa-main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pfa-main { flex: 1; padding: 34px 30px 40px; }
@@ -460,7 +453,7 @@ body.pf {
     color: var(--pf-ink-2);
 }
 
-/* ---------- flash ---------- */
+/* flash */
 
 .pfa-flash-stack { margin-bottom: 22px; }
 .pfa-flash {
@@ -473,7 +466,7 @@ body.pf {
     font-size: 14px;
 }
 
-/* ---------- responsive ---------- */
+/* responsive */
 
 @media (max-width: 1000px) {
     .pfa-topbar { grid-template-columns: 1fr auto; padding: 0 16px; }
@@ -494,89 +487,7 @@ body.pf {
     .pfa-footer { flex-direction: column; padding: 16px; }
 }
 
-/* ============================================================
-   ADMIN ACCOUNT PAGE  —  append to the bottom of admin.css
-   Styles the plain forms from _security_forms.html without
-   touching that file (customer/staff pages still use it).
-   ============================================================ */
-
-.pfa-account {
-    max-width: 520px;
-    margin-top: 28px;
-}
-.pfa-account-who { margin: 0 0 8px; color: var(--pf-ink-2); }
-
-.pfa-account h2 {
-    margin: 36px 0 0;
-    padding-top: 28px;
-    border-top: 1px solid var(--pf-line);
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--pf-navy);
-}
-.pfa-account h2:first-of-type { margin-top: 20px; }
-
-.pfa-account form {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    margin-top: 18px;
-}
-
-.pfa-account label {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    font-size: 15px;
-    font-weight: 500;
-    color: var(--pf-ink);
-}
-
-.pfa-account input[type="email"],
-.pfa-account input[type="password"],
-.pfa-account input[type="text"] {
-    width: 100%;
-    height: 54px;
-    padding: 0 18px;
-    border: 2px solid var(--pf-line);
-    border-radius: 16px;
-    background: #fff;
-    font-family: var(--pf-font-body);
-    font-size: 16px;
-    color: var(--pf-ink);
-    transition: border-color 0.15s, box-shadow 0.15s;
-}
-.pfa-account input:focus {
-    outline: 0;
-    box-shadow: none;
-}
-
-.pfa-account .btn {
-    align-self: flex-start;
-    height: 47px;
-    padding: 0 32px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--pf-gradient);
-    color: #fff;
-    font-family: var(--pf-font-display);
-    font-size: 15px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: filter 0.15s;
-}
-.pfa-account .btn:hover { filter: brightness(1.07); }
-
-/* keep "© 2026 PharmaFind" on one line in the footer */
-.pfa-footer span:last-child { white-space: nowrap; }
-
-/* ============================================================
-   ADMIN SETTINGS PAGE  —  append to the bottom of admin.css
-   REPLACES the earlier admin_account.css block: delete that block
-   from admin.css first (keep the footer nowrap rule at its end,
-   it is repeated below).
-   ============================================================ */
-
+/* admin settings page */
 .pfa-cards {
     display: flex;
     flex-direction: column;
@@ -657,9 +568,7 @@ body.pf {
 
 .pfa-footer span:last-child { white-space: nowrap; }
 
-/* ============================================================
-   ADMIN DASHBOARD  —  append to the bottom of admin.css
-   ============================================================ */
+/* admin dashboard */
 
 .pfa-stats {
     display: grid;
@@ -746,9 +655,7 @@ body.pf {
     .pfa-stats { grid-template-columns: 1fr; }
 }
 
-/* ============================================================
-   ADMIN VERIFICATION  —  append to the bottom of admin.css
-   ============================================================ */
+/* admin verification */
 
 .pfa-v-grid {
     display: grid;
@@ -872,9 +779,7 @@ body.pf {
     .pfa-v-list { max-height: none; }
 }
 
-/* ============================================================
-   ADMIN REPORTS  —  append to the bottom of admin.css
-   ============================================================ */
+/* admin reports */
 
 .pfa-r-table td { vertical-align: top; }
 .pfa-r-ref { display: block; margin-top: 2px; font-size: 11.5px; }
@@ -900,10 +805,7 @@ body.pf {
 .pfa-r-foot .pfa-footnote { margin: 0; }
 .pfa-r-nav { display: flex; gap: 16px; padding-top: 14px; font-size: 13px; }
 
-
-/* ============================================================
-   ADMIN MODERATION  —  append to the bottom of admin.css
-   ============================================================ */
+/* admin moderation */
 
 .pfa-m-tabs { margin-top: 30px; }
 
@@ -946,8 +848,7 @@ body.pf {
 /* small button variant used in table rows */
 .pfa-btn-sm { margin-top: 0; padding: 7px 14px; font-size: 13px; }
 
-
-/* ---------- styled confirm dialog for admin + public pages (append at the END of admin.css) ---------- */
+/* styled confirm dialog for admin + public pages */
 dialog.pfc {
     width: min(480px, calc(100vw - 32px)); padding: 28px 28px 24px; border: 0; border-radius: 20px;
     box-shadow: 0 20px 60px rgba(20, 48, 77, 0.35); text-align: center;
@@ -971,10 +872,7 @@ dialog.pfc::backdrop { background: rgba(20, 48, 77, 0.45); }
 @media (prefers-reduced-motion: no-preference) { dialog.pfc[open] { animation: pfc-in .15s ease-out; } }
 @keyframes pfc-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-/* ============================================================
-   NOTIFICATION DROPDOWN  (the bell in the admin AND staff top bars)
-   Lives here because admin.css is loaded on both sides.
-   ============================================================ */
+/* notification dropdown, shared by the admin and staff top bars */
 
 .pf-notif { position: relative; }
 .pf-notif > summary { list-style: none; cursor: pointer; }
@@ -1033,7 +931,7 @@ dialog.pfc::backdrop { background: rgba(20, 48, 77, 0.45); }
     .pf-notif-menu { position: fixed; top: 70px; left: 12px; right: 12px; width: auto; }
 }
 
-/* ACTIVITY LOG FILTERS */
+/* activity log filters */
 
 .pfa-logsearch { display: flex; gap: 10px; margin: 0 0 14px; }
 .pfa-logsearch .pfa-btn { margin-top: 0; align-self: stretch; }
@@ -1086,8 +984,7 @@ dialog.pfc::backdrop { background: rgba(20, 48, 77, 0.45); }
 .pfa-linkbtn { padding: 0 6px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--pf-blue); cursor: pointer; }
 .pfa-linkbtn:hover { text-decoration: underline; }
 
-
-/* ---------- admin phone menu + responsive shell ---------- */
+/* admin phone menu + responsive shell */
 .pfa-menu-btn {
     display: none; place-items: center; width: 40px; height: 40px; padding: 0;
     border: 0; border-radius: 10px; background: none; color: var(--pf-blue); cursor: pointer;

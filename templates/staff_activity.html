@@ -7,7 +7,6 @@
 {% set labels = {'inventory': 'Stock updates', 'login': 'Logins', 'pharmacy': 'Pharmacy profile', 'review': 'Reviews', 'team': 'Staff access', 'moderation': 'Admin actions'} %}
 {% set actor_labels = {'owner': 'Owner', 'staff': 'All staff'} %}
 
-{# Builds a link to this page with the given filters. Empty values are left out of the URL. #}
 {% macro log_url(category, actor, day) -%}
 {{ url_for('staff_activity', category=category or none, actor=actor or none, q=f.q or none, **{'from': day or none, 'to': day or none}) }}
 {%- endmacro %}
@@ -109,7 +108,6 @@
 {% block scripts %}
 <script>
 (function () {
-    /* ---------- dropdowns: only one open at a time, close on outside click / Escape ---------- */
     var dds = document.querySelectorAll('.sw-dd');
     dds.forEach(function (d) {
         d.addEventListener('toggle', function () {
@@ -123,7 +121,7 @@
         if (e.key === 'Escape') dds.forEach(function (d) { d.open = false; });
     });
 
-    /* ---------- calendar date picker ---------- */
+    /* calendar data picker */
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
                   'August', 'September', 'October', 'November', 'December'];
     var cal = document.getElementById('logCal');

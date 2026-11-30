@@ -1,6 +1,3 @@
-{# Styled confirm dialog, shared by admin_base.html and public_base.html.
-   Any <form data-confirm="Question?"> gets it. A submit <button data-confirm="..."> works too (it wins over the form's).
-   Optional on the form or button: data-confirm-body, data-confirm-yes, data-confirm-no, data-confirm-tone="danger". #}
 <dialog id="pf-confirm" class="pfc" aria-labelledby="pf-confirm-title" aria-describedby="pf-confirm-body">
     <form method="dialog">
         <h2 id="pf-confirm-title"></h2>
@@ -39,7 +36,7 @@
         yes.classList.toggle('is-danger', danger);
         dlg.classList.toggle('is-danger', danger);
         dlg.showModal();
-        (danger ? no : yes).focus();       // destructive actions start on the safe button
+        (danger ? no : yes).focus();       
     });
     dlg.addEventListener('close', function () {
         var p = pending; pending = null;

@@ -1,8 +1,4 @@
-/* ============================================================
-   PharmaFind — index.css
-   Landing page, signed-in home and search results.
-   Loaded after admin.css + public.css by index.html.
-   ============================================================ */
+/* landing page, signed in home and search results */
 
 .hx-wrap { width: 100%; max-width: 1320px; margin: 0 auto; padding: 56px 30px 80px; }
 .muted { color: var(--pf-ink-2); }
@@ -31,7 +27,7 @@
 .hx-pill.p5 { bottom: 12%; left: 6%;  transform: rotate(-60deg); }
 .hx-pill.p6 { bottom: 8%;  left: 36%; transform: rotate(70deg); }
 
-/* ---------- search bar (shared) ---------- */
+/* search bar (shared) */
 
 .hx-search { position: relative; z-index: 2; }
 .hx-bar {
@@ -118,7 +114,7 @@
 .hx-locstatus { flex-basis: 100%; min-height: 1.1em; text-align: center; font-size: 12.5px; color: var(--pf-ink-2); }
 .hx-locstatus:empty { display: none; }
 
-/* ---------- light search panel (home + results) ---------- */
+/* light search panel (home + results) */
 
 .hx-panel {
     position: relative;
@@ -139,7 +135,7 @@
 }
 .hx-panel-sub { margin: 14px 0 0; font-size: 17px; color: var(--pf-blue); }
 
-/* ---------- landing: hero ---------- */
+/* landing: hero */
 
 .hx-hero { position: relative; overflow: hidden; background: radial-gradient(60% 70% at 85% 60%, #d6ecf8 0%, rgba(214, 236, 248, 0) 70%); }
 .hx-hero-inner {
@@ -163,8 +159,7 @@
 }
 .hx-ghost:hover { background: #eaf4fc; }
 
-/* hero image: the phone, with pins and labels that animate in over it.
-   Everything is positioned in % of the image and sized in cqw, so it scales together. */
+/* hero image: pins and labels animate in over the phone, positioned in % of the image and sized in cqw so it scales together */
 .hx-stage {
     container-type: inline-size;
     position: relative;
@@ -174,8 +169,7 @@
 }
 .hx-stage-img { display: block; width: 100%; height: auto; }
 
-
-/* ---------- landing: search band ---------- */
+/* landing: search band */
 
 .hx-band {
     padding: 56px 24px 52px;
@@ -184,11 +178,11 @@
 }
 .hx-band h2 { margin: 0; font-size: 36px; font-weight: 600; letter-spacing: .02em; }
 .hx-band > p { margin: 12px 0 0; font-size: 16px; }
-.hx-band .hx-hint { color: #fff; }
+
 .hx-band .hx-locstatus { color: #fff; }
 .hx-band .hx-filter summary { border-color: #fff; }
 
-/* ---------- landing: how it works ---------- */
+/* landing: how it works */
 
 .hx-how { padding: 56px 30px 20px; }
 .hx-steps {
@@ -214,7 +208,7 @@
     box-shadow: 0 4px 10px rgba(20, 48, 77, .15);
 }
 
-/* ---------- landing: find medicines nearby ---------- */
+/* landing: find medicines nearby */
 
 .hx-nearby {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 70px; align-items: center;
@@ -237,7 +231,7 @@
     font-size: 12px; color: var(--pf-ink-2);
 }
 
-/* ---------- landing: perks + CTA ---------- */
+/* landing: perks + cta */
 
 .hx-more-band { padding: 56px 30px 64px; background: linear-gradient(100deg, #55b3f2 0%, #6ccbe0 100%); text-align: center; color: #fff; }
 .hx-more-band h2 { margin: 0; font-size: 36px; font-weight: 600; letter-spacing: .02em; }
@@ -275,7 +269,7 @@
 .hx-cta-soft { background: #4fc3d6; }
 .hx-cta-solid:hover, .hx-cta-soft:hover { filter: brightness(1.08); }
 
-/* ---------- cards (examples, results) ---------- */
+/* cards (examples, results) */
 
 .hx-cards, .hx-items { margin: 0; padding: 0; list-style: none; }
 .hx-cards { display: flex; flex-direction: column; gap: 24px; }
@@ -327,7 +321,7 @@ a.hx-heart { display: block; }
 .hx-btn:hover { filter: brightness(.96); }
 .hx-card.is-static .hx-btn { cursor: default; }
 
-/* ---------- results ---------- */
+/* results */
 
 .hx-results-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; margin: 44px 0 22px; }
 .hx-results-head .hx-h2 { flex: 1; min-width: 0; }
@@ -350,7 +344,7 @@ a.hx-heart { display: block; }
 .hx-empty-t { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
 .hx-empty p { margin: 0; }
 
-/* ---------- home ---------- */
+/* home */
 
 .hx-news { margin-top: 64px; }
 .hx-track {
@@ -371,9 +365,9 @@ a.hx-heart { display: block; }
 .hx-follow h3 { margin: 8px 0 10px; font-size: 22px; font-weight: 500; color: var(--pf-blue); }
 .hx-badge { display: inline-block; padding: 2px 10px; border-radius: 6px; font-size: 10.5px; font-weight: 500; }
 .hx-badge.in { background: var(--pf-navy); color: #fff; }
-.hx-badge.low { background: #fdf3df; color: #8a5a00; }
+
 .hx-badge.out { background: var(--pf-danger); color: #fff; }
-.hx-badge.none { background: #e7eef3; color: var(--pf-ink-2); }
+
 .hx-rule { margin: 16px 0 0; border-top: 1.5px solid #bfe4f2; }
 .hx-fp { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 6px; }
 .hx-fp-name { margin: 0; font-size: 16px; font-weight: 500; }
@@ -384,6 +378,25 @@ a.hx-heart { display: block; }
 .hx-dots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
 .hx-dots button { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: #c9d3dc; cursor: pointer; }
 .hx-dots button.on { background: #3b4650; }
+
+/* carousel arrows (good news) */
+.hx-carousel { position: relative; }
+
+.hx-arrow {
+    position: absolute; top: 50%; z-index: 2;
+    width: 40px; height: 40px; margin-top: -26px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid #bfe4f2; border-radius: 50%;
+    background: #fff; color: var(--pf-blue);
+    box-shadow: 0 2px 8px rgba(10, 40, 70, .12);
+    cursor: pointer; transition: background .15s, opacity .15s;
+}
+.hx-arrow:hover:not(:disabled) { background: #eef8fc; }
+.hx-arrow:focus-visible { outline: 2px solid var(--pf-blue); outline-offset: 2px; }
+.hx-arrow:disabled { opacity: .35; cursor: default; }
+.hx-arrow.prev { left: -18px; }
+.hx-arrow.next { right: -18px; }
+.hx-arrow[hidden], .hx-dots[hidden] { display: none; }
 
 .hx-opennow { margin-top: 70px; }
 .hx-open-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 50px; align-items: start; margin-top: 44px; }
@@ -406,7 +419,7 @@ a.hx-heart { display: block; }
 .hx-call:hover { filter: brightness(.97); }
 .hx-opennow .hx-map { height: 600px; }
 
-/* ---------- responsive ---------- */
+/* responsive */
 
 @media (max-width: 1080px) {
     .hx-grid.has-map, .hx-open-grid { grid-template-columns: minmax(0, 1fr); }
@@ -430,6 +443,8 @@ a.hx-heart { display: block; }
     .hx-grid.has-map[data-view="list"] .hx-map-col { display: none; }
     .hx-grid.has-map[data-view="map"] .hx-list-col { display: none; }
     .hx-map, .hx-opennow .hx-map { height: 420px; }
+    .hx-arrow.prev { left: 4px; }
+    .hx-arrow.next { right: 4px; }
 }
 @media (max-width: 560px) {
     .hx-wrap { padding: 32px 16px 56px; }
@@ -439,7 +454,7 @@ a.hx-heart { display: block; }
     .pf .hx-call { flex-basis: auto; width: 100%; }
 }
 @media (max-width: 560px) {
-    .hx-chip { display: none; }
+
 }
 
 .user-pin-dot {
@@ -486,10 +501,6 @@ a.hx-heart { display: block; }
     z-index: 20;
 }
 
-.hx-filter {
-    position: relative;
-}
-
 .hx-filter-pop {
     z-index: 50;
 }
@@ -500,11 +511,7 @@ a.hx-heart { display: block; }
     z-index: 2 !important;
 }
 
-header,
-nav,
-.site-header,
-.navbar,
-.topbar {
+header, nav {
     position: relative;
     z-index: 100;
 }
@@ -514,7 +521,7 @@ nav,
     z-index: 100 !important;
 }
 
-/* ---------- map pins: site palette ---------- */
+/* map pins: site palette */
 .pharmacy-pin svg {
     filter: drop-shadow(0 2px 3px rgba(20, 48, 77, 0.35));
 }
@@ -526,7 +533,7 @@ nav,
 .pharmacy-pin .pin-badge { fill: #fff; }
 .pharmacy-pin .pin-cross { fill: var(--pf-blue); }
 
-/* ---------- map popups ---------- */
+/* map popups */
 .pf-popup .leaflet-popup-content-wrapper {
     padding: 0;
     border-radius: 14px;

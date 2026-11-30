@@ -1,8 +1,4 @@
-/* ============================================================
-   PharmaFind — register.css
-   The pharmacy registration page (pharmacy_register.html), matching the Figma.
-   Loaded from {% block head %} on top of public_base.html.
-   ============================================================ */
+/* pharmacy registration page */
 
 .pr-wrap { width: 100%; max-width: 1248px; margin: 0 auto; padding: 56px 24px 90px; }
 
@@ -10,7 +6,7 @@
 .pr-head h1 { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; color: #3a9bd0; }
 .pr-head p { margin: 12px 0 0; font-size: 15px; color: var(--pf-ink-2); }
 
-/* "Before you begin" */
+/* "before you begin" */
 .pr-banner {
     margin: 44px auto 40px; padding: 22px 32px 26px;
     border-radius: 14px;

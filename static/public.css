@@ -1,10 +1,5 @@
-/* ============================================================
-   PharmaFind — public / customer shell
-   Loaded AFTER admin.css by public_base.html. admin.css still
-   provides the tokens and the pf-* auth / footer styles.
-   ============================================================ */
-
-/* ---------- top bar (public) ---------- */
+/* public and customer shell */
+/* top bar (public) */
 
 .pf-topbar-public {
     display: grid;
@@ -61,7 +56,7 @@
     white-space: nowrap;
 }
 
-/* ---------- page wrapper + flash ---------- */
+/* page wrapper + flash */
 
 .pf-page {
     flex: 1;
@@ -88,7 +83,7 @@
 }
 .pf-auth-card .pf-msg { margin-top: 20px; }
 
-/* ---------- auth card extras ---------- */
+/* auth card extras */
 
 .pf-auth-card h1.is-bold { font-weight: 600; margin-bottom: 4px; }
 .pf-card-sub {
@@ -149,7 +144,7 @@
 .pf .pf-switch a { color: var(--pf-blue); font-weight: 500; }
 .pf-switch a:hover { text-decoration: underline; }
 
-/* ---------- auth aside (customer) ---------- */
+/* auth aside (customer) */
 
 .pf-auth-aside .lead {
     margin-bottom: 44px;
@@ -180,7 +175,7 @@
 .pf .pf-btn-flat { color: #fff; }
 .pf-btn-flat:hover { filter: brightness(1.08); }
 
-/* ---------- responsive ---------- */
+/* responsive */
 
 @media (max-width: 900px) {
     .pf-topbar-public {
@@ -204,10 +199,7 @@
     .pf-btn-outline, .pf-btn-solid { padding: 8px 16px; font-size: 14px; }
 }
 
-/* ============================================================
-   CUSTOMER PAGES  —  append to the bottom of public.css
-   (favorites, account, reset password, privacy)
-   ============================================================ */
+/* customer pages: favorites, account, reset password, privacy */
 
 .pf-container {
     width: 100%;
@@ -224,7 +216,7 @@
 }
 .pf-lead { margin: 10px 0 0; font-size: 16px; color: var(--pf-ink-2); }
 
-/* ---------- tabs ---------- */
+/* tabs */
 
 .pf-tabs { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 24px; }
 .pf .pf-tab {
@@ -239,7 +231,7 @@
 .pf .pf-tab:hover { filter: brightness(0.97); }
 .pf .pf-tab.is-on { background: var(--pf-blue); color: #fff; }
 
-/* ---------- buttons ---------- */
+/* buttons */
 
 .pf .pf-btn-blue,
 .pf .pf-btn-soft,
@@ -262,7 +254,7 @@
 .pf .pf-btn-soft:hover,
 .pf .pf-btn-red:hover { filter: brightness(1.07); }
 
-/* ---------- favorite cards ---------- */
+/* favorite cards */
 
 .pf-cardlist { display: flex; flex-direction: column; gap: 24px; }
 .pf-fav {
@@ -329,7 +321,7 @@
 .pf-empty h2 { margin: 0 0 6px; font-size: 20px; font-weight: 500; }
 .pf-empty p { margin: 0; color: var(--pf-ink-2); }
 
-/* ---------- account page ---------- */
+/* account page */
 
 .pf-container .pfa-card { border: 0; box-shadow: 0 6px 24px rgba(20, 48, 77, 0.1); }
 .pf-container .pfa-cards { margin-top: 32px; }
@@ -357,7 +349,7 @@
 .pf-warn { margin: 0 0 4px; font-size: 15px; color: var(--pf-danger); }
 .pf-btn-row { display: flex; flex-wrap: wrap; gap: 12px; }
 
-/* ---------- privacy policy ---------- */
+/* privacy policy */
 
 .pf-doc { max-width: 860px; margin-top: 8px; }
 .pf-doc h2 { margin: 34px 0 8px; font-size: 20px; font-weight: 600; color: var(--pf-navy); }
@@ -371,9 +363,7 @@
     .pf-follow-row { flex-wrap: wrap; }
 }
 
-/* ============================================================
-   PHARMACY DETAIL  —  append to the bottom of public.css
-   ============================================================ */
+/* pharmacy detail page */
 
 .sr-only {
     position: absolute;
@@ -387,7 +377,7 @@
     border: 0;
 }
 
-/* ---------- hero ---------- */
+/* hero */
 
 .pf-hero {
     position: relative;
@@ -521,7 +511,7 @@
     font-size: 14px;
 }
 
-/* ---------- body grid ---------- */
+/* body grid */
 
 .pf-ph-grid {
     display: grid;
@@ -552,7 +542,7 @@
     font-size: 14px;
 }
 
-/* ---------- inventory ---------- */
+/* inventory */
 
 .pf-invsearch { margin-bottom: 14px; }
 .pf-invsearch label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--pf-blue); }
@@ -627,7 +617,7 @@
 .pf-nomatch { margin: 20px 0 0; color: var(--pf-ink-2); }
 .pf-nomatch[hidden] { display: none; }
 
-/* ---------- sidebar ---------- */
+/* sidebar */
 
 .pf-aside-title { margin: 0 0 8px; font-size: 22px; font-weight: 600; color: var(--pf-blue); }
 .pf-aside-addr { margin: 0 0 16px; font-size: 15px; color: var(--pf-ink-2); }
@@ -639,18 +629,7 @@
     border-radius: 18px;
     box-shadow: 0 6px 20px rgba(20, 48, 77, 0.15);
 }
-.pf-pin {
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: var(--pf-blue);
-    color: #fff;
-    font-family: var(--pf-font-display);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-    transform: translate(-50%, -50%);
-    box-shadow: 0 3px 8px rgba(10, 114, 200, 0.4);
-}
+
 .pf .pf-directions {
     display: block;
     margin-top: 14px;
@@ -675,7 +654,7 @@
     border-radius: 10px;
 }
 
-/* ---------- reviews ---------- */
+/* reviews */
 
 .pf-rv-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .pf-rate-big { margin: 0; font-size: 34px; font-weight: 600; line-height: 1.2; }
@@ -725,12 +704,8 @@
     .pf-report-pop { right: auto; left: 0; }
 }
 
-/* ---------- helpers that replaced inline style="" in pharmacy.html / account.html ---------- */
-.pf-mb-14 { margin-bottom: 14px !important; }
-.pf-mt-36 { margin-top: 36px !important; }
-.pf-underline { text-decoration: underline; }
-
-/* ---------- help page (FAQ) ---------- */
+/* helpers that replaced inline style="" in pharmacy.html / account.html */
+/* help page (faq) */
 
 .pf-faq details { border-bottom: 1px solid var(--pf-line, #dbe6ee); }
 .pf-faq summary {
@@ -759,7 +734,7 @@
 .pf-doc .pf-help-contact h2 { margin-top: 0; }
 .pf-doc .pf-help-contact p:last-child { margin-bottom: 0; }
 
-/* ---------- report an issue page ---------- */
+/* report an issue page */
 
 .pf-issue { max-width: 720px; margin-top: 32px; }
 .pf-container .pf-issue .pfa-card { padding: 28px 32px 32px; }

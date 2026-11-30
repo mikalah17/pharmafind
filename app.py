@@ -1,57 +1,18 @@
 """
-PharmaFind
+pharmafind: flask app for finding medicines across pharmacies.
+run with: py app.py
 
-security foundation:
-- SECRET_KEY, DB login and CARTO key are read from the .env file
-- CSRF tokens on every POST form (Flask-WTF)
-- rate limits on login, signup, report and review submission (Flask-Limiter)
-- "next" redirects only ever go to local paths
-- lat/lng inputs are validated before use
-
-privacy and account control:
-- privacy policy page (/privacy) and a required consent checkbox at customer,
-staff and pharmacy signup. the time of consent is stored in privacy_consent_at.
-- customers can delete their own review and their whole account
-- changing or resetting a password logs out every other device
-(session_version column on customers, pharmacy_users and admins)
-- business permit uploads are checked as real images (save_permit_photo)
-
-notifications.py for email side, wired in at 
-/pharmacy/<id>/medicine/<id>/update, gated by staff_login_required
-and a pharmacy-ownership check.
-
-business permit photos are saved in uploads/permits/
-and can only be viewed by a logged-in admin.
-
-staff sign-up also asks for the pharmacist's full name as shown on their PRC ID, their
-PRC license number and a photo of it (same private folder, admin-only). An admin checks
-these against the PRC's online verification and marks the license verified on the dashboard.
-Staff (not owners) cannot log in or use any staff page until that is done, on top of the
-pharmacy owner approving them.
-
-owner / staff emails: the pharmacy owner is emailed when someone asks to join their pharmacy
-(notify_owners_of_staff_request), and a staff member is emailed if the owner declines their
-request or removes them later (notify_staff_access_ended).
-
-report emails: the customer who files a report gets a "we received it" email, and
-another one when an admin dismisses it or removes the pharmacy/review
-(see notifications.py). Every report has a reference number (PF-2026-000007) that is
-shown to the reporter in those emails and to admins on the dashboard and activity log.
-
-staff approval email: once a staff member's email is confirmed, the pharmacy owner has
-approved them AND an admin has verified their PRC license, they get one email saying
-their account is fully set up (notify_staff_fully_verified). It is triggered from all
-three steps, so it goes out whichever one happens last, and only ever once.
-
-run: py app.py
-then open given link
+secrets and db login come from .env. every post form has a csrf token, logins and
+submissions are rate limited, and redirects only go to local paths.
+business permit and prc license photos are saved in uploads/permits and only admins can view them.
+emails (stock alerts, reports, staff approval) are handled in notifications.py.
 """
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 import io
-import math 
+import math
 import re
-import hashlib 
+import hashlib
 import threading
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -59,7 +20,6 @@ import os
 import uuid
 from functools import wraps
 from urllib.parse import urlparse
-
 
 from dotenv import load_dotenv
 
@@ -74,12 +34,12 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import mysql.connector
 
 from db import get_connection
-from notifications import send_issue_report
-from notifications import (notify_stock_change, notify_admins_of_report,
+from notifications import (send_issue_report, notify_stock_change, notify_admins_of_report,
                            notify_reporter_of_report_received, notify_reporters_of_outcome,
                            notify_staff_fully_verified, notify_owners_of_staff_request,
                            notify_staff_access_ended, report_reference,
                            read_unsubscribe_token, _send_email as send_email)
+
 app = Flask(__name__)
 
 # secret keys, will come from .env file
@@ -96,12 +56,12 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
-    WTF_CSRF_TIME_LIMIT=None,        
+    WTF_CSRF_TIME_LIMIT=None,
     MAX_CONTENT_LENGTH=5 * 1024 * 1024,  # 5mb / request
     RATELIMIT_ENABLED=os.environ.get("RATELIMIT_ENABLED", "1") != "0",
 )
 
-csrf = CSRFProtect(app)
+CSRFProtect(app)
 
 limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
 
@@ -121,19 +81,19 @@ VERIFY_HOURS = 24
 VERIFY_COOLDOWN_SECONDS = 60
 VERIFY_ACCOUNTS = ("customer", "staff")
 CODE_MINUTES = 15                       # how long an emailed staff confirmation code works
-LIMIT_CODE = "5 per 15 minutes"         # tries at entering the code (per IP)
+LIMIT_CODE = "5 per 15 minutes"         # tries at entering the code (per ip)
 LIMIT_CODE_RESEND = "5 per hour"
-LIMIT_SUGGEST = "120 per minute"   
+LIMIT_SUGGEST = "120 per minute"
 
 MIN_PASSWORD_LENGTH = 8
 PH_TZ = timezone(timedelta(hours=8))
 MAX_STOCK = 100000
 
-CONFIRM_WINDOW_DAYS = 7      
-FLAG_WINDOW_DAYS = 30        
-FLAG_MIN_ANSWERS = 5         
-FLAG_MISMATCH_RATE = 0.4     
-DISPUTE_MIN_MISMATCHES = 2   
+CONFIRM_WINDOW_DAYS = 7
+FLAG_WINDOW_DAYS = 30
+FLAG_MIN_ANSWERS = 5
+FLAG_MISMATCH_RATE = 0.4
+DISPUTE_MIN_MISMATCHES = 2
 
 PRIVACY_CONSENT_MESSAGE = "Please read and accept the Privacy Policy to continue."
 PRC_NOT_VERIFIED_MESSAGE = ("Your PRC license hasn't been verified yet. A PharmaFind administrator "
@@ -148,7 +108,7 @@ PASSWORD_UPDATED_MESSAGE = "Password updated. Any other devices you were logged 
 PERMIT_UPLOAD_FOLDER = os.path.join(app.root_path, "uploads", "permits")
 os.makedirs(PERMIT_UPLOAD_FOLDER, exist_ok=True)
 ALLOWED_PHOTO_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
-# PRC license numbers are digits only (usually 7); spaces and dashes are stripped before checking
+# prc license numbers are digits only (usually 7); spaces and dashes are stripped before checking
 PRC_NUMBER_PATTERN = re.compile(r"\d{5,10}")
 PERMIT_FORMAT_EXTENSIONS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 
@@ -164,8 +124,8 @@ PAYMENT_LABELS = {"cash": "Cash", "gcash": "GCash", "maya": "Maya", "card": "Cre
 
 
 def save_public_image(file, max_side):
-    """Checks the upload is a real image, strips metadata by re-encoding it as WEBP,
-    and returns the saved filename. Raises ValueError with a friendly message."""
+    """checks the upload is a real image, strips metadata by re-encoding it as webp,
+    and returns the saved filename. raises valueerror with a friendly message."""
     if not file or not file.filename:
         return None
     if not allowed_photo(file.filename):
@@ -174,7 +134,7 @@ def save_public_image(file, max_side):
         img = Image.open(file.stream)
         if img.format not in ("JPEG", "PNG", "WEBP"):
             raise ValueError("Photos must be JPG, PNG, or WEBP.")
-        img.load()  
+        img.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise ValueError("That file isn't a valid image.")
 
@@ -193,8 +153,8 @@ def delete_public_image(filename):
             pass
 
 def save_permit_photo(file, label="permit photo"):
-    """Checks a permit upload is a real image and saves it privately. Raises ValueError.
-    The file extension comes from what the image really is, not from the uploaded name."""
+    """checks a permit upload is a real image and saves it privately. raises valueerror.
+    the file extension comes from what the image really is, not from the uploaded name."""
     if not file or not file.filename or not allowed_photo(file.filename):
         raise ValueError(f"The {label} must be a JPG, PNG, or WEBP image.")
     try:
@@ -218,7 +178,7 @@ def delete_permit_photo(filename):
             pass
 
 def parse_clock(value):
-    """'09:30' -> '09:30:00' for MySQL, or None if empty or invalid."""
+    """'09:30' -> '09:30:00' for mysql, or none if empty or invalid."""
     try:
         return datetime.strptime((value or "").strip(), "%H:%M").strftime("%H:%M:%S")
     except ValueError:
@@ -228,7 +188,7 @@ def parse_clock(value):
 def _to_time(value):
     if value is None:
         return None
-    if isinstance(value, timedelta):  
+    if isinstance(value, timedelta):
         return (datetime.min + value).time()
     return value
 
@@ -250,18 +210,18 @@ DAY_NAMES = dict(zip(DAY_CODES, ["Monday", "Tuesday", "Wednesday", "Thursday",
 
 
 def parse_days(values):
-    """['Sat', 'Mon'] -> 'Mon,Sat' (week order, junk ignored). '' if nothing valid was ticked."""
+    """['sat', 'mon'] -> 'mon,sat' (week order, junk ignored). '' if nothing valid was ticked."""
     return ",".join(d for d in DAY_CODES if d in values)
 
 
 def days_set(days_open):
-    """'Mon,Tue' -> {'Mon', 'Tue'}. Empty or missing means every day, so old rows keep working."""
+    """'mon,tue' -> {'mon', 'tue'}. empty or missing means every day, so old rows keep working."""
     return {d for d in (days_open or "").split(",") if d in DAY_CODES} or set(DAY_CODES)
 
 
 @app.template_filter("days_label")
 def days_label(days_open):
-    """'Mon,Tue,Wed,Thu,Fri,Sat' -> 'Mon–Sat'; 'Mon,Wed,Fri' -> 'Mon, Wed, Fri'."""
+    """'mon,tue,wed,thu,fri,sat' -> 'mon–sat'; 'mon,wed,fri' -> 'mon, wed, fri'."""
     days = days_set(days_open)
     if len(days) == 7:
         return "Every day"
@@ -287,8 +247,8 @@ def days_label(days_open):
 
 
 def is_open_now(opening, closing, days_open=None):
-    """True/False for a pharmacy right now (Philippine time), or None if no hours are set.
-    Equal opening and closing times mean open 24 hours. days_open is optional so old
+    """true/false for a pharmacy right now (philippine time), or none if no hours are set.
+    equal opening and closing times mean open 24 hours. days_open is optional so old
     callers keep working; without it every day counts as open."""
     o, c = _to_time(opening), _to_time(closing)
     if o is None or c is None:
@@ -311,14 +271,14 @@ app.jinja_env.globals["is_open_now"] = is_open_now
 # small helpers
 
 def safe_next(target, fallback):
-    """Only allow redirects to local paths like /pharmacy/3 (never other sites)."""
+    """only allow redirects to local paths like /pharmacy/3 (never other sites)."""
     if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
         return target
     return fallback
 
 
 def redirect_back(fallback_endpoint="index"):
-    """Redirect to the page the request came from, but only if it is on this site."""
+    """redirect to the page the request came from, but only if it is on this site."""
     fallback = url_for(fallback_endpoint)
     ref = request.referrer
     if ref:
@@ -332,7 +292,7 @@ def redirect_back(fallback_endpoint="index"):
 
 
 def to_float(value):
-    """Returns a finite float, or None if the value is empty or not a number."""
+    """returns a finite float, or none if the value is empty or not a number."""
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -346,11 +306,11 @@ def password_error(password):
     return None
 
 def valid_email(email):
-    """Basic format check. Ownership of the address is proven by the confirmation email."""
+    """basic format check. ownership of the address is proven by the confirmation email."""
     return (0 < len(email) <= 150 and " " not in email
             and "@" in email and "." in email.rsplit("@", 1)[-1])
 def clean_name(value):
-    """Trims and collapses repeated spaces: '  Bio   gesic ' -> 'Bio gesic'."""
+    """trims and collapses repeated spaces: '  bio   gesic ' -> 'bio gesic'."""
     return " ".join((value or "").split())
 
 
@@ -360,7 +320,7 @@ DOSAGE_FORMS = {"Tablet": "tablet", "Capsule": "capsule", "Syrup": "bottle",
 
 
 def clean_strength(value):
-    """Bare numbers get 'mg' added: '5' -> '5 mg', '2.5' -> '2.5 mg'. Anything with a unit is kept as typed."""
+    """bare numbers get 'mg' added: '5' -> '5 mg', '2.5' -> '2.5 mg'. anything with a unit is kept as typed."""
     s = clean_name(value)
     if re.fullmatch(r"\d+(\.\d+)?", s):
         return s + " mg"
@@ -372,7 +332,7 @@ def med_label(name, strength):
 
 
 def validate_medicine_form(form, allow_unset_form=False):
-    """Returns (values, errors). errors maps a field name to the message shown under it."""
+    """returns (values, errors). errors maps a field name to the message shown under it."""
     v = {
         "medicine_name": clean_name(form.get("medicine_name", "")),
         "generic_name": clean_name(form.get("generic_name", "")),
@@ -407,7 +367,7 @@ def validate_medicine_form(form, allow_unset_form=False):
 
 
 def inventory_form_error(mode, values, errors, medicine_id=None, title_name="", locked=False):
-    """Remember the form + errors, then send the user back so the dialog reopens with them."""
+    """remember the form + errors, then send the user back so the dialog reopens with them."""
     session["inv_form"] = {
         "mode": mode, "medicine_id": medicine_id, "title_name": title_name, "locked": locked,
         "values": {k: val for k, val in values.items() if not k.startswith("_")},
@@ -428,7 +388,7 @@ OWNER_LOG_CATEGORIES = ["inventory", "login", "pharmacy", "review", "team", "mod
 
 
 def log_event(cur, category, action, actor, pharmacy_id=None, target_type=None, target_id=None, detail=None):
-    """Writes one activity row using the caller's cursor, so it commits together with the action."""
+    """writes one activity row using the caller's cursor, so it commits together with the action."""
     actor_type, actor_id, actor_name = actor
     cur.execute(
         """INSERT INTO activity_log
@@ -470,7 +430,7 @@ def page_url(page):
 
 
 def page_links(page, pages):
-    """[(1, url), (2, url), (None, None), (30, url)]: numbered pager with '…' gaps."""
+    """[(1, url), (2, url), (none, none), (30, url)]: numbered pager with '…' gaps."""
     keep = sorted(n for n in {1, 2, 3, page - 1, page, page + 1, pages} if 1 <= n <= pages)
     out, last = [], 0
     for n in keep:
@@ -482,14 +442,14 @@ def page_links(page, pages):
 
 
 def strip_price(text):
-    """Old activity rows were written with prices (₱4.50 → ₱5.00, stock 1 → 2). Prices are no
+    """old activity rows were written with prices (₱4.50 → ₱5.00, stock 1 → 2). prices are no
     longer shown anywhere, so drop them when old rows are displayed."""
     text = re.sub(r"₱[\d.,]+ → ₱[\d.,]+,\s*", "", text or "")
     return re.sub(r"₱[\d.,]+,\s*", "", text)
 
 
 def log_sentence(r):
-    """One activity row -> the sentence shown in the owner's log."""
+    """one activity row -> the sentence shown in the owner's log."""
     action, detail = r["action"], (r["detail"] or "")
     name, _, rest = detail.partition(": ")
     if action == "listing_added":
@@ -524,7 +484,7 @@ def log_sentence(r):
 
 
 def query_log(allowed, pharmacy_id=None):
-    """Search, tag filter, date range and pagination shared by the admin and owner log pages."""
+    """search, tag filter, date range and pagination shared by the admin and owner log pages."""
     q = request.args.get("q", "").strip()[:100]
     category = request.args.get("category", "")
     if category not in allowed:
@@ -623,8 +583,8 @@ SESSION_VERSION_KEYS = {"customer": "customer_sv", "staff": "staff_sv", "admin":
 
 
 def change_password(kind, user_id, current, new, confirm):
-    """Changes a password after checking the current one. Returns an error message or None.
-    Bumping session_version logs out every other device; this one stays logged in."""
+    """changes a password after checking the current one. returns an error message or none.
+    bumping session_version logs out every other device; this one stays logged in."""
     table, id_col = ACCOUNT_TABLES[kind]
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
@@ -654,8 +614,8 @@ def change_password(kind, user_id, current, new, confirm):
 
 
 def change_email(kind, user_id, new_email, password):
-    """Admins change email immediately. Customers and staff get a confirmation link at the
-    new address, and the login email only changes when it's clicked. Returns an error or None."""
+    """admins change email immediately. customers and staff get a confirmation link at the
+    new address, and the login email only changes when it's clicked. returns an error or none."""
     table, id_col = ACCOUNT_TABLES[kind]
     new_email = (new_email or "").strip().lower()
     if not valid_email(new_email):
@@ -708,7 +668,7 @@ MAX_FOLLOWS = 50
 
 
 def get_subscription_keys(customer_id):
-    """Returns {(pharmacy_id, medicine_id), ...} the customer follows (empty set for guests)."""
+    """returns {(pharmacy_id, medicine_id), ...} the customer follows (empty set for guests)."""
     if not customer_id:
         return set()
     conn = get_connection()
@@ -724,41 +684,41 @@ def get_subscription_keys(customer_id):
 
 
 def _notify_safely(*args):
-    """Runs in a background thread, so a slow or failing email never affects the staff member."""
+    """runs in a background thread, so a slow or failing email never affects the staff member."""
     try:
         notify_stock_change(*args)
     except Exception as exc:
         app.logger.warning("Notification failed: %s", exc)
 
 def _notify_admins_safely(*args):
-    """Background thread, so a slow SMTP send never delays the customer's report."""
+    """background thread, so a slow smtp send never delays the customer's report."""
     try:
         notify_admins_of_report(*args)
     except Exception as exc:
         app.logger.warning("Admin report alert failed: %s", exc)
 
 def _notify_reporter_received_safely(report_id):
-    """Background thread: 'we got your report' email to the customer who filed it."""
+    """background thread: 'we got your report' email to the customer who filed it."""
     try:
         notify_reporter_of_report_received(report_id)
     except Exception as exc:
         app.logger.warning("Report received email failed: %s", exc)
 
 def _notify_staff_verified_safely(user_id):
-    """Background thread: 'your account is fully set up' email to a staff member."""
+    """background thread: 'your account is fully set up' email to a staff member."""
     try:
         notify_staff_fully_verified(user_id)
     except Exception as exc:
         app.logger.warning("Staff verified email failed: %s", exc)
 
 def email_staff_if_fully_verified(user_id):
-    """Call this AFTER a change is committed that could complete a staff member's setup
-    (email confirmed, owner approved, or PRC verified). It checks all three, so calling it
+    """call this after a change is committed that could complete a staff member's setup
+    (email confirmed, owner approved, or prc verified). it checks all three, so calling it
     when something is still missing just does nothing."""
     threading.Thread(target=_notify_staff_verified_safely, args=(user_id,), daemon=True).start()
 
 def _notify_owners_staff_request_safely(user_id):
-    """Background thread: tells the pharmacy owner someone asked to join."""
+    """background thread: tells the pharmacy owner someone asked to join."""
     try:
         notify_owners_of_staff_request(user_id)
     except Exception as exc:
@@ -774,20 +734,20 @@ def _notify_staff_access_ended_safely(user_id, previous_status):
         app.logger.warning("Staff access-ended email failed: %s", exc)
 
 def email_staff_access_ended(user_id, previous_status):
-    """Call AFTER the owner's change is committed. previous_status is 'pending' (request
+    """call after the owner's change is committed. previous_status is 'pending' (request
     declined) or 'approved' (removed from the team)."""
     threading.Thread(target=_notify_staff_access_ended_safely,
                      args=(user_id, previous_status), daemon=True).start()
 
 def _notify_reporters_outcome_safely(report_ids, outcome):
-    """Background thread: tells reporters what the admin decided."""
+    """background thread: tells reporters what the admin decided."""
     try:
         notify_reporters_of_outcome(report_ids, outcome)
     except Exception as exc:
         app.logger.warning("Report outcome email failed: %s", exc)
 
 def email_reporters_of_outcome(report_ids, outcome):
-    """Call this AFTER the admin's change is committed. Does nothing for an empty list."""
+    """call this after the admin's change is committed. does nothing for an empty list."""
     if report_ids:
         threading.Thread(
             target=_notify_reporters_outcome_safely,
@@ -796,7 +756,7 @@ def email_reporters_of_outcome(report_ids, outcome):
         ).start()
 
 def close_pending_reports(cur, target_type, target_id, new_status="resolved"):
-    """Marks every pending report on one pharmacy/review and returns their ids,
+    """marks every pending report on one pharmacy/review and returns their ids,
     so the reporters can be emailed once the change is committed."""
     cur.execute(
         "SELECT report_id FROM reports WHERE target_type = %s AND target_id = %s AND status IN ('pending','in_review')",
@@ -825,8 +785,8 @@ def absolute_url(endpoint, **values):
 
 def send_verification_email(account_type, account_id, to_email, purpose="signup",
                             new_email=None, cooldown=False):
-    """Creates a fresh token (older ones for the same purpose stop working) and emails the link.
-    Returns False if skipped because one was sent very recently."""
+    """creates a fresh token (older ones for the same purpose stop working) and emails the link.
+    returns false if skipped because one was sent very recently."""
     conn = get_connection()
     cur = conn.cursor()
     if cooldown:
@@ -874,7 +834,7 @@ def send_verification_email(account_type, account_id, to_email, purpose="signup"
 
 
 def resend_verification(kind, account_id):
-    """Re-sends the signup confirmation link. Returns the message to flash."""
+    """re-sends the signup confirmation link. returns the message to flash."""
     if kind not in VERIFY_ACCOUNTS:
         return "Nothing to confirm."
     table, id_col = ACCOUNT_TABLES[kind]
@@ -898,8 +858,8 @@ def resend_verification(kind, account_id):
 
 
 def send_staff_code(user_id, to_email, cooldown=False):
-    """Emails a staff member a fresh 6-digit confirmation code (older codes stop working).
-    Only a hash of the code is stored. Returns False if skipped because one was sent very recently."""
+    """emails a staff member a fresh 6-digit confirmation code (older codes stop working).
+    only a hash of the code is stored. returns false if skipped because one was sent very recently."""
     conn = get_connection()
     cur = conn.cursor()
     if cooldown:
@@ -944,7 +904,7 @@ def mask_email(address):
 
 
 def get_pending_email(kind, user_id):
-    """The new address still waiting to be confirmed, or None."""
+    """the new address still waiting to be confirmed, or none."""
     if kind not in VERIFY_ACCOUNTS:
         return None
     conn = get_connection()
@@ -963,7 +923,7 @@ def get_pending_email(kind, user_id):
 
 @app.template_filter("ago")
 def ago(minutes):
-    """Turns a number of minutes into '5 min ago', '3 hr ago', '2 days ago'."""
+    """turns a number of minutes into '5 min ago', '3 hr ago', '2 days ago'."""
     if minutes is None:
         return "unknown"
     minutes = max(int(minutes), 0)
@@ -981,7 +941,7 @@ def ago(minutes):
 
 @app.context_processor
 def inject_config():
-    # is_guest is True only for a visitor who is not logged in as anything. Staff and admins
+    # is_guest is true only for a visitor who is not logged in as anything. staff and admins
     # are logged in too, so they shouldn't be shown "log in to answer" / "notify me" prompts
     # that are meant for customers.
     is_guest = not (session.get("customer_id") or session.get("staff_id") or session.get("admin_id"))
@@ -1042,8 +1002,8 @@ SESSION_CHECKS = [
 
 @app.before_request
 def drop_stale_sessions():
-    """Logs a browser out if its account was deleted or its password was changed elsewhere.
-    A session from before this feature has no saved version, so it counts as version 0
+    """logs a browser out if its account was deleted or its password was changed elsewhere.
+    a session from before this feature has no saved version, so it counts as version 0
     and stays valid until the next password change."""
     if request.endpoint == "static":
         return
@@ -1077,8 +1037,8 @@ def login_required(view):
     return wrapped
 
 def customer_email_verified():
-    """True if the logged-in customer has confirmed their email address.
-    Checked against the database every time, so confirming the email takes effect
+    """true if the logged-in customer has confirmed their email address.
+    checked against the database every time, so confirming the email takes effect
     straight away without logging in again."""
     customer_id = session.get("customer_id")
     if not customer_id:
@@ -1093,8 +1053,8 @@ def customer_email_verified():
 
 
 def verified_required(view):
-    """Like login_required, but the customer must also have confirmed their email.
-    Used for reviewing, favoriting, reporting and confirming stock."""
+    """like login_required, but the customer must also have confirmed their email.
+    used for reviewing, favoriting, reporting and confirming stock."""
     @wraps(view)
     def wrapped(*args, **kwargs):
         if "customer_id" not in session:
@@ -1108,8 +1068,8 @@ def verified_required(view):
     return wrapped
 
 def owner_awaiting_verification(pharmacy_id):
-    """True when this pharmacy is registered but an administrator has not verified it yet.
-    Rejected pharmacies are not 'awaiting': their owner may log in to resubmit."""
+    """true when this pharmacy is registered but an administrator has not verified it yet.
+    rejected pharmacies are not 'awaiting': their owner may log in to resubmit."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute("SELECT is_verified, is_deleted FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
@@ -1144,15 +1104,15 @@ def staff_login_required(view):
             flash("Your staff access is no longer active.")
             return redirect(url_for("staff_login"))
 
-        # Owners can only be in while an administrator has verified their pharmacy.
-        # (A rejected pharmacy is soft-deleted, so its owner still gets in to resubmit.)
+        # owners can only be in while an administrator has verified their pharmacy.
+        # (a rejected pharmacy is soft-deleted, so its owner still gets in to resubmit.)
         if row["role"] == "owner" and row["is_verified"] is not None \
                 and not row["is_deleted"] and not row["is_verified"]:
             clear_staff_session()
             flash(OWNER_NOT_VERIFIED_MESSAGE)
             return redirect(url_for("staff_login"))
 
-        # Staff (not owners) must confirm their email with the emailed code first.
+        # staff (not owners) must confirm their email with the emailed code first.
         if row["role"] == "staff" and row["email_verified_at"] is None:
             staff_id_now = session["staff_id"]
             clear_staff_session()
@@ -1160,7 +1120,7 @@ def staff_login_required(view):
             flash("Please confirm your email to continue.")
             return redirect(url_for("staff_confirm_email"))
 
-        # Staff (not owners) also need an administrator to have verified their PRC license.
+        # staff (not owners) also need an administrator to have verified their prc license.
         if row["role"] == "staff" and row["prc_verified_at"] is None:
             clear_staff_session()
             flash(PRC_NOT_VERIFIED_MESSAGE)
@@ -1183,7 +1143,7 @@ def owner_required(view):
 
 
 def get_favorite_ids(customer_id):
-    """Returns the set of pharmacy_ids the given customer has favorited (empty set for guests)."""
+    """returns the set of pharmacy_ids the given customer has favorited (empty set for guests)."""
     if not customer_id:
         return set()
     conn = get_connection()
@@ -1196,7 +1156,7 @@ def get_favorite_ids(customer_id):
 
 
 def get_ratings_for_pharmacies(pharmacy_ids):
-    """Returns {pharmacy_id: (avg_rating, review_count)} for the given ids."""
+    """returns {pharmacy_id: (avg_rating, review_count)} for the given ids."""
     if not pharmacy_ids:
         return {}
     conn = get_connection()
@@ -1212,7 +1172,6 @@ def get_ratings_for_pharmacies(pharmacy_ids):
     cur.close()
     conn.close()
     return ratings
-
 
 
 @app.route("/join")
@@ -1233,7 +1192,7 @@ HOME_OPEN_LIMIT = 30
 
 
 def get_following_for_home(customer_id):
-    """Medicines this customer follows, for the 'Good news' carousel. In-stock items come first."""
+    """medicines this customer follows, for the 'good news' carousel. in-stock items come first."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute("""
@@ -1262,7 +1221,7 @@ def get_following_for_home(customer_id):
 
 
 def get_open_pharmacies():
-    """Verified pharmacies open right now (Philippine time). Needs coordinates for the map."""
+    """verified pharmacies open right now (philippine time). needs coordinates for the map."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute("""
@@ -1311,7 +1270,7 @@ def index():
         subscribed=get_subscription_keys(customer_id),
     )
 
-# report an issue (public form -> emailed to the PharmaFind inbox)
+# report an issue (public form -> emailed to the pharmafind inbox)
 
 LIMIT_ISSUE = "5 per hour"
 ISSUE_CATEGORIES = [
@@ -1323,14 +1282,14 @@ ISSUE_CATEGORIES = [
     "Other",
 ]
 ISSUE_MAX_MESSAGE = 3000
-ISSUE_MAX_SCREENSHOT = 4 * 1024 * 1024   # the whole request is capped at 5 MB
+ISSUE_MAX_SCREENSHOT = 4 * 1024 * 1024   # the whole request is capped at 5 mb
 ISSUE_IMAGE_TYPES = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"),
                      "WEBP": ("webp", "image/webp")}
 
 
 def issue_signed_in_user():
     """(label, name, email) for whoever is logged in, so the form can be pre-filled.
-    Returns (None, "", "") for a visitor."""
+    returns (none, "", "") for a visitor."""
     queries = (
         ("customer_id", "customer", "SELECT full_name, email FROM customers WHERE customer_id = %s"),
         ("staff_id", "staff", "SELECT username, email FROM pharmacy_users WHERE user_id = %s"),
@@ -1354,8 +1313,8 @@ def issue_signed_in_user():
 
 
 def read_issue_screenshot(file):
-    """Checks the optional screenshot is a real JPG/PNG/WEBP image under the size limit.
-    Returns (filename, mimetype, bytes) or None when nothing was uploaded. Raises ValueError."""
+    """checks the optional screenshot is a real jpg/png/webp image under the size limit.
+    returns (filename, mimetype, bytes) or none when nothing was uploaded. raises valueerror."""
     if not file or not file.filename:
         return None
     data = file.read(ISSUE_MAX_SCREENSHOT + 1)
@@ -1395,7 +1354,7 @@ def report_issue():
         "message": request.form.get("message", "").strip(),
     }
 
-    # hidden "website" box: people never see it, bots fill it in. Pretend it worked.
+    # hidden "website" box: people never see it, bots fill it in. pretend it worked.
     if request.form.get("website"):
         flash("Thanks! Your report was sent to our team.")
         return redirect(url_for("report_issue"))
@@ -1445,7 +1404,7 @@ RESULTS_PER_PAGE = 10
 
 def parse_terms(query):
     """'paracetamol, cetirizine' -> ['paracetamol', 'cetirizine'].
-    Commas separate medicines. Duplicates and one-letter junk are dropped."""
+    commas separate medicines. duplicates and one-letter junk are dropped."""
     terms, seen = [], set()
     for part in query.split(","):
         part = clean_name(part)[:60]
@@ -1461,7 +1420,7 @@ def term_words(term):
 
 
 def like_pattern(word):
-    """Escapes % and _ so they match literally, then wraps for LIKE."""
+    """escapes % and _ so they match literally, then wraps for like."""
     safe = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{safe}%"
 
@@ -1471,7 +1430,7 @@ def term_matches(term, medicine_name, generic_name):
     return all(w.casefold() in text for w in term_words(term))
 
 
-# generic alternative helpers 
+# generic alternative helpers
 
 def medicines_for_term(cur, term):
     words = term_words(term)
@@ -1488,7 +1447,7 @@ def medicines_for_term(cur, term):
 
 
 def find_alternatives(cur, matched):
-    """In-stock medicines that share a generic name with the ones searched for."""
+    """in-stock medicines that share a generic name with the ones searched for."""
     generics = sorted({m["generic_name"].strip().lower() for m in matched
                     if m["generic_name"] and m["generic_name"].strip()})
     if not generics:
@@ -1513,7 +1472,7 @@ def find_alternatives(cur, matched):
 @app.route("/search")
 def search():
     query = request.args.get("q", "").strip()[:200]
-    area = request.args.get("area", "").strip()[:100]  
+    area = request.args.get("area", "").strip()[:100]
     in_stock_only = request.args.get("in_stock_only") == "on"
     open_now = request.args.get("open_now") == "on"
     sort_by = request.args.get("sort_by", "relevance")
@@ -1604,7 +1563,7 @@ def search():
             )"""
             params += [today, now_time, today, now_time, today, now_time, yesterday]
 
-        if not multi:  
+        if not multi:
             if sort_by == "stock":
                 sql += " ORDER BY pm.stock_qty DESC"
             elif sort_by == "distance" and has_location:
@@ -1770,8 +1729,6 @@ def register():
         full_name = request.form.get("full_name", "").strip()
         phone_number = request.form.get("phone_number", "").strip()[:30]
         email_opt_in = request.form.get("email_opt_in") == "on"
-        # sms for future addition
-        sms_opt_in = False
 
         if not email or not password:
             flash("Email and password are required.")
@@ -1795,11 +1752,10 @@ def register():
         try:
             cur.execute(
                 """INSERT INTO customers
-                   (email, password_hash, full_name, phone_number, email_opt_in, sms_opt_in,
-                    privacy_consent_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, NOW())""",
+                   (email, password_hash, full_name, phone_number, email_opt_in, privacy_consent_at)
+                   VALUES (%s, %s, %s, %s, %s, NOW())""",
                 (email, generate_password_hash(password), full_name, phone_number,
-                 email_opt_in, sms_opt_in)
+                 email_opt_in)
             )
             customer_id = cur.lastrowid
             log_event(cur, "account", "customer_signup", ("customer", customer_id, full_name or email), detail=email)
@@ -1863,7 +1819,7 @@ def pharmacy_detail(pharmacy_id):
 
     cur.execute("SELECT * FROM pharmacies WHERE pharmacy_id = %s AND is_deleted = FALSE", (pharmacy_id,))
     pharmacy = cur.fetchone()
-    # An unverified pharmacy is not public yet. Admins and that pharmacy's own team can still preview it.
+    # an unverified pharmacy is not public yet. admins and that pharmacy's own team can still preview it.
     can_preview = bool(session.get("admin_id")) or (
         "staff_id" in session and session.get("staff_pharmacy_id") == pharmacy_id)
     if not pharmacy or (not pharmacy["is_verified"] and not can_preview):
@@ -2094,7 +2050,7 @@ def toggle_follow(pharmacy_id, medicine_id):
 
 @app.route("/unsubscribe/<token>")
 def unsubscribe(token):
-    """One-click link from alert emails. The token is signed, so it can't be guessed."""
+    """one-click link from alert emails. the token is signed, so it can't be guessed."""
     parsed = read_unsubscribe_token(token)
     if not parsed:
         flash("That unsubscribe link isn't valid.")
@@ -2204,7 +2160,7 @@ def account_resend_verification():
 @limiter.limit(LIMIT_ACCOUNT)
 @login_required
 def account_delete():
-    """Permanently deletes the logged-in customer and everything tied to them."""
+    """permanently deletes the logged-in customer and everything tied to them."""
     customer_id = session["customer_id"]
     password = request.form.get("password", "")
 
@@ -2237,7 +2193,7 @@ def account_delete():
                 WHERE actor_type = 'customer' AND actor_id = %s""",
             (customer_id,)
         )
-        
+
         cur.execute(
             """UPDATE reports SET status = 'resolved'
                 WHERE target_type = 'review' AND status IN ('pending','in_review')
@@ -2316,8 +2272,8 @@ def submit_review(pharmacy_id):
 @limiter.limit(LIMIT_REVIEW)
 @login_required
 def delete_my_review(pharmacy_id):
-    """Lets a customer permanently delete their own review (and so post a new one later).
-    Reviews a moderator removed are left alone, so deleting can't be used to undo that."""
+    """lets a customer permanently delete their own review (and so post a new one later).
+    reviews a moderator removed are left alone, so deleting can't be used to undo that."""
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute(
@@ -2385,7 +2341,7 @@ def report_pharmacy(pharmacy_id):
         threading.Thread(target=_notify_reporter_received_safely, args=(report_id,), daemon=True).start()
         flash("Thanks — this pharmacy has been reported to our team.")
     except mysql.connector.IntegrityError:
-    
+
         conn.rollback()
         flash("You've already reported this pharmacy. Our team will review it.")
     cur.close()
@@ -2537,7 +2493,7 @@ def staff_register():
             conn.close()
             return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
 
-        # An email that already has an account can only sign up again if the owner REJECTED that request,
+        # an email that already has an account can only sign up again if the owner rejected that request,
         # and only by proving it is theirs with the existing password (we never overwrite someone's password).
         cur.execute("""SELECT user_id, password_hash, role, status, revoked_at, email_verified_at, prc_license_photo
                        FROM pharmacy_users WHERE email = %s""", (email,))
@@ -2636,7 +2592,7 @@ def staff_register():
     return render_template("staff_register.html", pharmacies=pharmacies, form=request.form)
 
 def render_pharmacy_register():
-    """Shows the register form again with what the owner already typed."""
+    """shows the register form again with what the owner already typed."""
     return render_template("pharmacy_register.html", form=request.form,
                            day_codes=DAY_CODES, day_names=DAY_NAMES)
 
@@ -2901,9 +2857,6 @@ def staff_resend_verification():
     flash(resend_verification("staff", session["staff_id"]))
     return redirect(url_for("staff_profile"))
 
-# Replace BOTH existing routes in app.py (staff_team and staff_team_action, the block that starts
-# with @app.route("/staff/team") and ends just before @app.route("/staff/activity")) with everything below.
-
 TEAM_TABS = ("approved", "rejected", "revoked")
 
 
@@ -2915,19 +2868,19 @@ def team_initials(name):
 
 
 def team_date(dt):
-    """June 10, 2026"""
+    """june 10, 2026"""
     return f"{dt:%B} {dt.day}, {dt.year}" if dt else "—"
 
 
 def team_datetime(dt):
-    """24 Oct 2026, 10:15 AM"""
+    """24 oct 2026, 10:15 am"""
     if not dt:
         return ""
     return f"{dt.day} {dt:%b %Y}, " + dt.strftime("%I:%M %p").lstrip("0")
 
 
 def load_team(cur, pharmacy_id):
-    """Every member of one pharmacy with display fields added. cur must be a dict cursor.
+    """every member of one pharmacy with display fields added. cur must be a dict cursor.
     state is pending / approved / rejected / revoked (revoked = was approved, owner removed them)."""
     cur.execute(
         """SELECT user_id, username, email, role, status, prc_full_name, prc_license_number,
@@ -3143,9 +3096,6 @@ def staff_photo_delete(photo_id):
     return redirect(url_for("staff_pharmacy_edit"))
 
 
-# In app.py, replace the whole staff_rejected() function (the part from
-# @app.route("/staff/rejected" ... down to its last return) with this.
-
 @app.route("/staff/rejected", methods=["GET", "POST"])
 @limiter.limit(LIMIT_PHARMACY_SIGNUP, methods=["POST"])
 @owner_required
@@ -3206,14 +3156,6 @@ def staff_rejected():
     cur.close()
     conn.close()
     return render_template("staff_rejected.html", pharmacy=pharmacy, fda_value=fda_value)
-
-    cur.close()
-    conn.close()
-    return render_template("staff_rejected.html", pharmacy=pharmacy)
-
-
-
-
 
 
 # admin
@@ -3380,7 +3322,7 @@ def admin_account_email():
 @app.route("/admin/pharmacy/<int:pharmacy_id>/permit-photo")
 @admin_login_required
 def admin_permit_photo(pharmacy_id):
-    """Serves a pharmacy's business permit photo. Admin-only on purpose."""
+    """serves a pharmacy's business permit photo. admin-only on purpose."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT permit_photo FROM pharmacies WHERE pharmacy_id = %s", (pharmacy_id,))
@@ -3396,7 +3338,7 @@ def admin_permit_photo(pharmacy_id):
 @app.route("/admin/staff/<int:user_id>/prc-photo")
 @admin_login_required
 def admin_prc_photo(user_id):
-    """Serves a staff member's PRC license photo. Admin-only on purpose."""
+    """serves a staff member's prc license photo. admin-only on purpose."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT prc_license_photo FROM pharmacy_users WHERE user_id = %s", (user_id,))
@@ -3412,7 +3354,7 @@ def admin_prc_photo(user_id):
 @app.route("/admin/staff/<int:user_id>/verify-prc", methods=["POST"])
 @admin_login_required
 def admin_verify_prc(user_id):
-    """Flips a staff member's PRC license between verified and not verified."""
+    """flips a staff member's prc license between verified and not verified."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute(
@@ -3449,7 +3391,7 @@ def admin_dashboard():
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
 
-    # first name for "Welcome, ...!" (uses the full_name column added for Settings)
+    # first name for "welcome, ...!" (uses the full_name column added for settings)
     cur.execute("SELECT full_name FROM admins WHERE admin_id = %s", (session["admin_id"],))
     me = cur.fetchone() or {}
     admin_name = (me.get("full_name") or "").split(" ")[0] or "Admin"
@@ -3577,7 +3519,7 @@ REPORT_STATUS_LABELS = {"pending": "Pending", "in_review": "In review",
 
 
 def short_name(full_name, email):
-    """'Dana Ramos' -> 'D. Ramos' (falls back to the part of the email before the @)."""
+    """'dana ramos' -> 'd. ramos' (falls back to the part of the email before the @)."""
     parts = (full_name or "").split()
     if not parts:
         return (email or "Someone").split("@")[0]
@@ -3646,7 +3588,7 @@ def admin_reports():
 @app.route("/admin/report/<int:report_id>/open", methods=["POST"])
 @admin_login_required
 def admin_report_open(report_id):
-    """Marks a pending report 'in review', then sends the admin to where they can act on it."""
+    """marks a pending report 'in review', then sends the admin to where they can act on it."""
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT created_at FROM reports WHERE report_id = %s", (report_id,))
@@ -3669,7 +3611,7 @@ def admin_report_open(report_id):
 MOD_TABS = ("queue", "disputed", "activity", "removed")
 
 def first_name_initial(full_name, email):
-    """'Mark Dela Cruz' -> 'Mark C.' (falls back to the part of the email before the @)."""
+    """'mark dela cruz' -> 'mark c.' (falls back to the part of the email before the @)."""
     parts = (full_name or "").split()
     if not parts:
         return (email or "Someone").split("@")[0]
@@ -3677,7 +3619,7 @@ def first_name_initial(full_name, email):
 
 
 def load_report_detail(cur, report_id):
-    """Everything the Moderation side panel needs for one report (cur must be a dict cursor)."""
+    """everything the moderation side panel needs for one report (cur must be a dict cursor)."""
     cur.execute("""
         SELECT rp.report_id, rp.target_type, rp.target_id, rp.reason, rp.comment, rp.status,
                rp.created_at, rp.moderation_note, c.full_name, c.email
@@ -3767,7 +3709,7 @@ def admin_moderation():
 
     removed_pharmacies, removed_reviews = [], []
     if tab == "removed":
-        # rejected applications (rejection_reason set) live under Verification > Reviewed
+        # rejected applications (rejection_reason set) live under verification > reviewed
         cur.execute("""
             SELECT pharmacy_id, name, address FROM pharmacies
             WHERE is_deleted = TRUE AND rejection_reason IS NULL
@@ -3811,7 +3753,7 @@ def admin_moderation():
 @app.route("/admin/report/<int:report_id>/resolve", methods=["POST"])
 @admin_login_required
 def admin_report_resolve(report_id):
-    """One handler for the Moderation panel buttons: remove / mark actioned / dismiss."""
+    """one handler for the moderation panel buttons: remove / mark actioned / dismiss."""
     action = request.form.get("action")
     note = request.form.get("note", "").strip()[:500]
     if action not in ("remove", "resolve", "dismiss"):
@@ -3967,8 +3909,8 @@ def admin_activity():
     return render_template("admin_activity.html", categories=ADMIN_LOG_CATEGORIES, **data)
 
 def get_disputed(pharmacy_id=None):
-    """Listings where recent customer answers disagreed with the listed stock status.
-    Only answers given after the last listing update count, so updating a listing clears it."""
+    """listings where recent customer answers disagreed with the listed stock status.
+    only answers given after the last listing update count, so updating a listing clears it."""
     sql = """
         SELECT p.pharmacy_id, p.name AS pharmacy_name,
                m.medicine_id, m.name AS medicine_name, m.strength, m.dosage_form,
@@ -4025,8 +3967,6 @@ def get_flagged_pharmacies():
     cur.close()
     conn.close()
     return rows
-
-
 
 
 @app.route("/admin/disputed")
@@ -4116,7 +4056,7 @@ def verify_email(token):
             log_event(cur, "account", "email_changed", actor, detail=row["new_email"])
             message = "Your login email has been updated and confirmed."
         else:
-            # Signup link: only counts if the account still uses the address it was sent to.
+            # signup link: only counts if the account still uses the address it was sent to.
             cur.execute(
                 f"""UPDATE {table} SET email_verified_at = NOW()
                     WHERE {id_col} = %s AND (%s IS NULL OR email = %s)""",
@@ -4194,17 +4134,17 @@ def reset_password(token):
     return render_template("reset_password.html")
 
 
-# ===== staff workspace routes (merged from staff_routes_patch.py) =====
+# staff workspace
 
-STALE_DAYS = 30            # a listing not touched for this long shows under "Needs Attention"
+STALE_DAYS = 30            # a listing not touched for this long shows under "needs attention"
 INVENTORY_PER_PAGE = 10
 
 
-# ---------- small helpers ----------
+# small helpers
 
 @app.template_filter("stamp")
 def stamp(dt):
-    """datetime -> 'Today 9:40 AM' / 'Oct 27, 9:00 AM'."""
+    """datetime -> 'today 9:40 am' / 'oct 27, 9:00 am'."""
     if not dt:
         return ""
     t = dt.strftime("%I:%M %p").lstrip("0")
@@ -4215,7 +4155,7 @@ def stamp(dt):
 
 @app.context_processor
 def inject_staff_shell():
-    """Gives staff_base.html a lazy staff_shell() so the queries only run on staff pages."""
+    """gives staff_base.html a lazy staff_shell() so the queries only run on staff pages."""
     def staff_shell():
         if "staff_id" not in session:
             return None
@@ -4243,7 +4183,7 @@ def inject_staff_shell():
     return {"staff_shell": staff_shell}
 
 
-# ---------- dashboard ----------
+# dashboard
 
 @app.route("/staff/dashboard")
 @staff_login_required
@@ -4323,7 +4263,7 @@ def staff_dashboard():
     activity = []
     for r in log_rows:
         detail = r["detail"] or ""
-        # inventory rows look like "Biogesic: stock 120 → 100"
+        # inventory rows look like "biogesic: stock 120 → 100"
         target, sep, rest = detail.partition(": ")
         if not sep:
             target, rest = "", detail
@@ -4351,7 +4291,7 @@ def staff_dashboard():
     )
 
 
-# ---------- inventory ----------
+# inventory
 
 @app.route("/staff/inventory")
 @staff_login_required
@@ -4538,7 +4478,7 @@ def update_medicine_listing(pharmacy_id, medicine_id):
             notify("error", "That medicine isn't listed at this pharmacy.")
             return redirect_back("staff_inventory")
 
-        # Name, strength, form and category live in the shared catalog. If another pharmacy lists
+        # name, strength, form and category live in the shared catalog. if another pharmacy lists
         # this medicine too, they stay locked and only this pharmacy's stock changes.
         locked = current["others"] > 0
         form = request.form.to_dict()
@@ -4604,7 +4544,7 @@ def update_medicine_listing(pharmacy_id, medicine_id):
         notify("info", "No changes to save", f"{label} was already up to date.")
     return redirect_back("staff_inventory")
 
-# ---------- disputed listings ----------
+# disputed listings
 
 @app.route("/staff/disputed")
 @staff_login_required
@@ -4617,8 +4557,8 @@ def staff_disputed():
 @app.route("/staff/disputed/<int:medicine_id>/resolve", methods=["POST"])
 @staff_login_required
 def staff_dispute_resolve(medicine_id):
-    """'Listing is correct' = staff checked the shelf and the listing is right as it is.
-    Touching last_updated makes the older customer answers stop counting."""
+    """'listing is correct' = staff checked the shelf and the listing is right as it is.
+    touching last_updated makes the older customer answers stop counting."""
     pharmacy_id = session["staff_pharmacy_id"]
     conn = get_connection()
     cur = conn.cursor(dictionary=True)
@@ -4646,7 +4586,7 @@ def staff_dispute_resolve(medicine_id):
 @app.route("/staff/disputed/<int:medicine_id>/update", methods=["POST"])
 @staff_login_required
 def staff_dispute_update(medicine_id):
-    """'Update inventory & clear dispute' = staff counted the shelf and corrected the stock.
+    """'update inventory & clear dispute' = staff counted the shelf and corrected the stock.
     last_updated is always touched, so the dispute clears even if the numbers turn out to be the same."""
     pharmacy_id = session["staff_pharmacy_id"]
 
@@ -4697,7 +4637,7 @@ def staff_dispute_update(medicine_id):
     return redirect(url_for("staff_disputed"))
 
 
-# ---------- reviews ----------
+# reviews
 
 REVIEWS_PER_PAGE = 10
 REPLY_MAX = 1000
@@ -4706,12 +4646,12 @@ NO_REPLY = "(r.reply_text IS NULL OR r.reply_text = '')"
 
 
 def long_date(dt):
-    """October 4, 2026 (no leading zero, works on Windows too)."""
+    """october 4, 2026 (no leading zero, works on windows too)."""
     return f"{dt:%B} {dt.day}, {dt.year}" if dt else ""
 
 
 def long_datetime_pht(dt):
-    """October 27, 2026 · 10:15 AM PHT"""
+    """october 27, 2026 · 10:15 am pht"""
     if not dt:
         return ""
     return f"{long_date(dt)} · {dt:%I:%M %p}".replace(" · 0", " · ") + " PHT"
@@ -4798,7 +4738,7 @@ def staff_reviews():
 @staff_login_required
 def staff_review_reply(review_id):
     pharmacy_id = session["staff_pharmacy_id"]
-    # The workspace Reviews page sends ?next=; the public pharmacy page doesn't and keeps the
+    # the workspace reviews page sends ?next=; the public pharmacy page doesn't and keeps the
     # old behaviour (flash message, empty reply removes it).
     workspace = request.form.get("next") is not None
     back = safe_next(request.form.get("next"), url_for("pharmacy_detail", pharmacy_id=pharmacy_id))
@@ -4871,7 +4811,7 @@ def staff_review_reply(review_id):
     return done("success", "Reply published", f"Your response is now visible below {first}'s review.")
 
 
-# ---------- pharmacy profile (owner edits, staff can look) ----------
+# pharmacy profile (owner edits, staff can look)
 
 @app.route("/staff/pharmacy", methods=["GET", "POST"])
 @staff_login_required
@@ -4989,7 +4929,7 @@ STAFF_REPORT_REASONS = ("Spam", "Offensive content", "Fake review", "Other")
 
 
 def reporter_label(r):
-    """Who filed a report, for the admin pages: the customer's short name, or the pharmacy
+    """who filed a report, for the admin pages: the customer's short name, or the pharmacy
     staff member's name and pharmacy. r is a row that has report_id, full_name and email."""
     if r.get("full_name") or r.get("email"):
         return short_name(r["full_name"], r["email"])
@@ -5016,7 +4956,7 @@ def reporter_label(r):
 @limiter.limit(LIMIT_REPORT)
 @staff_login_required
 def staff_report_review(review_id):
-    """A pharmacy owner or staff member reports a review of their own pharmacy to the admins."""
+    """a pharmacy owner or staff member reports a review of their own pharmacy to the admins."""
     pharmacy_id = session["staff_pharmacy_id"]
     back = safe_next(request.form.get("next"), url_for("staff_reviews"))
     reason = request.form.get("reason", "").strip()
@@ -5038,7 +4978,7 @@ def staff_report_review(review_id):
         notify("error", "Couldn't report that review", "That review is no longer available.")
         return redirect(back)
 
-    # One report per review for the whole pharmacy, so two staff members don't file duplicates.
+    # one report per review for the whole pharmacy, so two staff members don't file duplicates.
     cur.execute(
         """SELECT COUNT(*) FROM reports rp
            JOIN pharmacy_users u ON u.user_id = rp.staff_user_id
@@ -5077,10 +5017,10 @@ def staff_report_review(review_id):
 
 
 def notify(kind, title, body=""):
-    """Staff-workspace toast. kind: 'success' | 'error' | 'info'."""
+    """staff-workspace toast. kind: 'success' | 'error' | 'info'."""
     flash(f"{title}\n{body}" if body else title, kind)
 
-# ---------- Staff email confirmation by emailed code ----------
+# staff email confirmation by emailed code
 
 @app.route("/staff/confirm-email", methods=["GET", "POST"])
 @limiter.limit(LIMIT_CODE, methods=["POST"])
@@ -5118,7 +5058,7 @@ def staff_confirm_email():
             if not hit:
                 flash("That code is wrong or has expired. Check the latest email, or ask for a new code.")
             else:
-                # Only counts if the account still uses the address the code was sent to.
+                # only counts if the account still uses the address the code was sent to.
                 cur.execute("UPDATE pharmacy_users SET email_verified_at = NOW() WHERE user_id = %s AND email = %s",
                             (user_id, hit["new_email"]))
                 confirmed = cur.rowcount
@@ -5166,7 +5106,7 @@ def staff_confirm_email_resend():
     return redirect(url_for("staff_confirm_email"))
 
 
-# ---------- "Check registration status" (new) ----------
+# registration status check
 
 @app.route("/staff/status", methods=["GET", "POST"])
 @limiter.limit(LIMIT_LOGIN, methods=["POST"])
@@ -5210,6 +5150,6 @@ def staff_status():
 
 
 if __name__ == "__main__":
-    # Bound to 127.0.0.1 so only this computer can reach it. The debugger is
-    # off unless FLASK_DEBUG=1 is set in .env (never enable it on a public server).
+    # bound to 127.0.0.1 
+    # debugger stays off unless enabled in .env 
     app.run(host="127.0.0.1", port=5000, debug=os.environ.get("FLASK_DEBUG") == "1")

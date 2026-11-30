@@ -4,13 +4,13 @@
 {% block title %}PharmaFind — find where your medicine is available{% endblock %}
 
 {% block head %}
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
 {% endblock %}
 
 {% block content %}
 
-{# ---------- small helpers ---------- #}
+{# helpers #}
 
 {% macro away(km) -%}
     {%- if km is not none -%}
@@ -43,7 +43,7 @@
     </p>
 {%- endmacro %}
 
-{# The search bar: used by the landing page, the signed-in home and the results page. #}
+{# search bar shared by the landing page, signed-in home and results page #}
 {% macro search_panel() -%}
     <form id="searchForm" action="{{ url_for('search') }}" method="get" class="hx-search" role="search">
         <div class="hx-bar">
@@ -91,9 +91,7 @@
     </form>
 {%- endmacro %}
 
-{# =====================================================================
-   1. LOGGED-OUT LANDING PAGE
-   ===================================================================== #}
+{# logged out landing page #}
 {% if results is none and is_guest %}
 
     <section class="hx-hero">
@@ -108,11 +106,10 @@
                     <svg width="26" height="14" viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M0 7h24M18 1l6 6-6 6"/></svg>
                 </a>
             </div>
-            
             <div class="hx-stage" aria-hidden="true">
-    <img class="hx-stage-img" src="{{ url_for('static', filename='img/phone.gif') }}" alt="" width="1170" height="658">
-
+                <img class="hx-stage-img" src="{{ url_for('static', filename='img/phone.gif') }}" alt="" width="1170" height="658">
             </div>
+        </div>
     </section>
 
     <section class="hx-band" id="search">
@@ -196,9 +193,7 @@
         </div>
     </section>
 
-{# =====================================================================
-   2. SIGNED-IN HOME
-   ===================================================================== #}
+{# signed in home #}
 {% elif results is none %}
 
     <div class="hx-wrap">
@@ -213,29 +208,40 @@
         <section class="hx-news">
             <h2 class="hx-h2">Good news, {{ first_name }}</h2>
             <p class="hx-sub">The medicines and pharmacies you follow have updates for you.</p>
-            <div class="hx-track" id="followTrack">
-                {% for f in following %}
-                <article class="hx-follow">
-                    <p class="hx-fl">Following</p>
-                    <h3>{{ f.medicine_name }}</h3>
-                    <span class="hx-badge {{ f.status_key }}">{{ f.status_label }}</span>
-                    <div class="hx-rule"></div>
-                    <p class="hx-fl is-caps">Followed pharmacy</p>
-                    <div class="hx-fp">
-                        <div>
-                            <p class="hx-fp-name">{{ f.pharmacy_name }}</p>
-                            {{ badges(f.is_verified, f.opening_time, f.closing_time) }}
+
+            <div class="hx-carousel">
+                <button type="button" class="hx-arrow prev" id="followPrev" aria-label="Previous updates" hidden>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                </button>
+
+                <div class="hx-track" id="followTrack" tabindex="0">
+                    {% for f in following %}
+                    <article class="hx-follow">
+                        <p class="hx-fl">Following</p>
+                        <h3>{{ f.medicine_name }}</h3>
+                        <span class="hx-badge {{ f.status_key }}">{{ f.status_label }}</span>
+                        <div class="hx-rule"></div>
+                        <p class="hx-fl is-caps">Followed pharmacy</p>
+                        <div class="hx-fp">
+                            <div>
+                                <p class="hx-fp-name">{{ f.pharmacy_name }}</p>
+                                {{ badges(f.is_verified, f.opening_time, f.closing_time) }}
+                            </div>
                         </div>
-                    </div>
-                    {% if f.minutes_ago is not none %}<p class="hx-upd">Updated {{ f.minutes_ago|ago }}</p>{% endif %}
-                    <div class="hx-actions">
-                        <a class="hx-btn blue sm" href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">View pharmacy</a>
-                        <a class="hx-btn outline sm" href="{{ url_for('search', q=f.medicine_name) }}">Search again</a>
-                    </div>
-                </article>
-                {% endfor %}
+                        {% if f.minutes_ago is not none %}<p class="hx-upd">Updated {{ f.minutes_ago|ago }}</p>{% endif %}
+                        <div class="hx-actions">
+                            <a class="hx-btn blue sm" href="{{ url_for('pharmacy_detail', pharmacy_id=f.pharmacy_id) }}">View pharmacy</a>
+                            <a class="hx-btn outline sm" href="{{ url_for('search', q=f.medicine_name) }}">Search again</a>
+                        </div>
+                    </article>
+                    {% endfor %}
+                </div>
+
+                <button type="button" class="hx-arrow next" id="followNext" aria-label="Next updates" hidden>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
             </div>
-            {% if following|length > 1 %}<div class="hx-dots" id="followDots"></div>{% endif %}
+            <div class="hx-dots" id="followDots" hidden></div>
         </section>
         {% endif %}
 
@@ -273,9 +279,7 @@
         </section>
     </div>
 
-{# =====================================================================
-   3. SEARCH RESULTS (single medicine grouped by pharmacy, or multi-medicine)
-   ===================================================================== #}
+{# search results, one medicine or several grouped by pharmacy #}
 {% else %}
 
     <div class="hx-wrap">
@@ -408,8 +412,7 @@
 
 {% block scripts %}
     <script>
-        // On a computer, "Call 09xx..." copies the number instead of opening the "pick an app" box.
-        // On a phone it still dials as usual.
+        // on a computer the call link copies the number, on a phone it dials
         (function () {
             if (!window.matchMedia("(pointer: fine)").matches) return;
             document.addEventListener("click", function (e) {
@@ -429,145 +432,138 @@
     </script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
-        // ---- autocomplete (unchanged) ----
+        // medicine autocomplete
         (function () {
-    const form = document.getElementById('searchForm');
-    const input = form.querySelector('input[name="q"]');
-    const list = document.getElementById('suggestList');
-    let items = [], active = -1, timer = null, seq = 0;
+            const form = document.getElementById('searchForm');
+            const input = form.querySelector('input[name="q"]');
+            const list = document.getElementById('suggestList');
+            let items = [], active = -1, timer = null, seq = 0;
 
-    function close() {
-        list.hidden = true;
-        list.innerHTML = '';
-        items = [];
-        active = -1;
-        input.setAttribute('aria-expanded', 'false');
-    }
-
-    function setActive(i) {
-        const lis = list.children;
-        if (lis[active]) lis[active].classList.remove('active');
-        active = i;
-        if (lis[active]) lis[active].classList.add('active');
-    }
-
-    function choose(name) {
-        const parts = input.value.split(',');
-        const multi = parts.length > 1;
-        parts[parts.length - 1] = multi ? ' ' + name : name;
-        input.value = parts.join(',');
-        close();
-        if (!multi) form.submit();   // with a comma, keep typing; press Enter to search
-    }
-
-    function render(rows) {
-        list.innerHTML = '';
-        items = rows;
-        active = -1;
-        if (!rows.length) { close(); return; }
-        rows.forEach(function (row) {
-            const li = document.createElement('li');
-            li.setAttribute('role', 'option');
-            li.textContent = row.name;          // textContent, so names can't inject HTML
-            if (row.generic_name) {
-                const g = document.createElement('span');
-                g.className = 'suggest-generic';
-                g.textContent = row.generic_name;
-                li.appendChild(g);
+            function close() {
+                list.hidden = true;
+                list.innerHTML = '';
+                items = [];
+                active = -1;
+                input.setAttribute('aria-expanded', 'false');
             }
-            li.addEventListener('mousedown', function (e) {
-                e.preventDefault();               // keep focus so blur doesn't close first
-                choose(row.name);
+
+            function setActive(i) {
+                const lis = list.children;
+                if (lis[active]) lis[active].classList.remove('active');
+                active = i;
+                if (lis[active]) lis[active].classList.add('active');
+            }
+
+            function choose(name) {
+                const parts = input.value.split(',');
+                const multi = parts.length > 1;
+                parts[parts.length - 1] = multi ? ' ' + name : name;
+                input.value = parts.join(',');
+                close();
+                if (!multi) form.submit();
+            }
+
+            function render(rows) {
+                list.innerHTML = '';
+                items = rows;
+                active = -1;
+                if (!rows.length) { close(); return; }
+                rows.forEach(function (row) {
+                    const li = document.createElement('li');
+                    li.setAttribute('role', 'option');
+                    li.textContent = row.name;
+                    if (row.generic_name) {
+                        const g = document.createElement('span');
+                        g.className = 'suggest-generic';
+                        g.textContent = row.generic_name;
+                        li.appendChild(g);
+                    }
+                    li.addEventListener('mousedown', function (e) {
+                        e.preventDefault();
+                        choose(row.name);
+                    });
+                    list.appendChild(li);
+                });
+                list.hidden = false;
+                input.setAttribute('aria-expanded', 'true');
+            }
+
+            input.addEventListener('input', function () {
+                clearTimeout(timer);
+                const q = input.value.split(',').pop().trim();
+                if (q.length < 2) { close(); return; }
+                timer = setTimeout(function () {
+                    const mine = ++seq;
+                    fetch('/api/suggest?q=' + encodeURIComponent(q))
+                        .then(function (r) { return r.ok ? r.json() : []; })
+                        .then(function (rows) { if (mine === seq) render(rows); })
+                        .catch(close);
+                }, 200);
             });
-            list.appendChild(li);
+
+            input.addEventListener('keydown', function (e) {
+                if (list.hidden) return;
+                if (e.key === 'ArrowDown') { e.preventDefault(); setActive((active + 1) % items.length); }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((active - 1 + items.length) % items.length); }
+                else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active].name); }
+                else if (e.key === 'Escape') { close(); }
+            });
+
+            input.addEventListener('blur', close);
+        })();
+
+        // area and location: whichever is set last wins
+        const areaInput = document.getElementById('areaInput');
+        const latInput = document.getElementById('lat');
+        const lngInput = document.getElementById('lng');
+        const locStatus = document.getElementById('locStatus');
+
+        areaInput.addEventListener('input', function () {
+            if (latInput.value || lngInput.value) {
+                latInput.value = '';
+                lngInput.value = '';
+                locStatus.textContent = '';
+            }
         });
-        list.hidden = false;
-        input.setAttribute('aria-expanded', 'true');
-    }
 
-    input.addEventListener('input', function () {
-        clearTimeout(timer);
-        const q = input.value.split(',').pop().trim();
-        if (q.length < 2) { close(); return; }
-        timer = setTimeout(function () {
-            const mine = ++seq;
-            fetch('/api/suggest?q=' + encodeURIComponent(q))
-                .then(function (r) { return r.ok ? r.json() : []; })
-                .then(function (rows) { if (mine === seq) render(rows); })  // drop stale replies
-                .catch(close);
-        }, 200);
-    });
+        document.getElementById('locBtn').addEventListener('click', function () {
+            if (!navigator.geolocation) {
+                locStatus.textContent = 'This browser cannot share your location.';
+                return;
+            }
+            locStatus.textContent = 'Getting location…';
+            navigator.geolocation.getCurrentPosition(
+                function (position) {
+                    latInput.value = position.coords.latitude;
+                    lngInput.value = position.coords.longitude;
+                    areaInput.value = '';
+                    locStatus.textContent = 'Location set — search again to sort by distance.';
+                    if (window.pfLocated) window.pfLocated(position.coords.latitude, position.coords.longitude);
+                },
+                function (error) {
+                    locStatus.textContent = 'Could not get location: ' + error.message;
+                }
+            );
+        });
 
-    input.addEventListener('keydown', function (e) {
-        if (list.hidden) return;
-        if (e.key === 'ArrowDown') { e.preventDefault(); setActive((active + 1) % items.length); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((active - 1 + items.length) % items.length); }
-        else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active].name); }
-        else if (e.key === 'Escape') { close(); }
-    });
-
-    input.addEventListener('blur', close);
-})();
-
-       // ---- use my location / area: whichever is set last wins ----
-const areaInput = document.getElementById('areaInput');
-const latInput = document.getElementById('lat');
-const lngInput = document.getElementById('lng');
-const locStatus = document.getElementById('locStatus');
-
-// Typing in Area -> drop the saved location
-areaInput.addEventListener('input', function () {
-    if (latInput.value || lngInput.value) {
-        latInput.value = '';
-        lngInput.value = '';
-        locStatus.textContent = '';
-    }
-});
-
-document.getElementById('locBtn').addEventListener('click', function () {
-    if (!navigator.geolocation) {
-        locStatus.textContent = 'This browser cannot share your location.';
-        return;
-    }
-    locStatus.textContent = 'Getting location…';
-    navigator.geolocation.getCurrentPosition(
-        function (position) {
-            latInput.value = position.coords.latitude;
-            lngInput.value = position.coords.longitude;
-            // Using location -> drop the typed area so it stops filtering results
-            areaInput.value = '';
-            locStatus.textContent = 'Location set — search again to sort by distance.';
-            // the home page re-sorts "open pharmacies" right away
-            if (window.pfLocated) window.pfLocated(position.coords.latitude, position.coords.longitude);
-        },
-        function (error) {
-            locStatus.textContent = 'Could not get location: ' + error.message;
-        }
-    );
-});
-        // ---- map ----
-        // Pin data passed from Flask. |tojson keeps quotes and apostrophes in names
-        // from breaking (or injecting into) this script.
+        // map, pins come from flask and |tojson keeps names with quotes from breaking the script
         const pharmacyResults = {{ (pins or [])|tojson }};
-
         const userLat = "{{ lat }}";
         const userLng = "{{ lng }}";
-
-        // ---- Your CARTO basemap key, from carto.com/basemaps/apikey ----
         const CARTO_API_KEY = {{ carto_api_key|tojson }};
 
-const pharmacyIcon = L.divIcon({
-    className: 'custom-pin pharmacy-pin',
-    html: `<svg width="34" height="44" viewBox="0 0 36 46" xmlns="http://www.w3.org/2000/svg">
-        <path class="pin-body" d="M18 1C8.6 1 1 8.6 1 18c0 12 17 27 17 27s17-15 17-27C35 8.6 27.4 1 18 1z"/>
-        <circle class="pin-badge" cx="18" cy="18" r="11"/>
-        <rect class="pin-cross" x="15.5" y="10.5" width="5" height="15" rx="1"/>
-        <rect class="pin-cross" x="10.5" y="15.5" width="15" height="5" rx="1"/>
-    </svg>`,
-    iconSize: [34, 44],
-    iconAnchor: [17, 43],
-    popupAnchor: [0, -40]
-});
+        const pharmacyIcon = L.divIcon({
+            className: 'custom-pin pharmacy-pin',
+            html: `<svg width="34" height="44" viewBox="0 0 36 46" xmlns="http://www.w3.org/2000/svg">
+                <path class="pin-body" d="M18 1C8.6 1 1 8.6 1 18c0 12 17 27 17 27s17-15 17-27C35 8.6 27.4 1 18 1z"/>
+                <circle class="pin-badge" cx="18" cy="18" r="11"/>
+                <rect class="pin-cross" x="15.5" y="10.5" width="5" height="15" rx="1"/>
+                <rect class="pin-cross" x="10.5" y="15.5" width="15" height="5" rx="1"/>
+            </svg>`,
+            iconSize: [34, 44],
+            iconAnchor: [17, 43],
+            popupAnchor: [0, -40]
+        });
 
         const userIcon = L.divIcon({
             className: 'custom-pin user-pin',
@@ -596,71 +592,69 @@ const pharmacyIcon = L.divIcon({
         }
 
         function popupHtml(ph) {
-    let status = '';
-    if (ph.status) {
-        const m = /^(\d+) of (\d+)/.exec(ph.status);
-        const cls = /^in stock$/i.test(ph.status) || (m && m[1] === m[2]) ? 'in'
-                  : m && m[1] !== '0' ? 'partial' : 'out';
-        status = '<span class="pf-pop-badge ' + cls + '">' + esc(ph.status) + '</span>';
-    }
-    const med = ph.medicine
-        ? '<div class="pf-pop-med"><div><div class="pf-pop-medname">' + esc(ph.medicine) + '</div>' + status + '</div></div>'
-        : '';
-    const link = ph.id
-        ? '<a class="pf-pop-btn" href="/pharmacy/' + encodeURIComponent(ph.id) + '">View pharmacy</a>' : '';
-    return '<div class="pf-pop">'
-         + '<h4 class="pf-pop-name">' + esc(ph.name) + '</h4>'
-         + '<p class="pf-pop-addr">' + esc(ph.address) + '</p>'
-         + med + link + '</div>';
-}
-
-if (pharmacyResults.length > 0 && document.getElementById('map')) {
-    leafletMap = L.map('map');
-
-    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        subdomains: 'abcd',
-        maxZoom: 20
-    }).addTo(leafletMap);
-
-    pharmacyResults.forEach(function (ph) {
-        const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(leafletMap);
-        marker.bindPopup(popupHtml(ph), {
-            className: 'pf-popup', minWidth: 230, maxWidth: 280,
-            closeButton: false, offset: [0, -4],
-            autoPan: false
-        });
-
-        let closeTimer = null;
-        function cancelClose() { clearTimeout(closeTimer); }
-        function scheduleClose() {
-            cancelClose();
-            closeTimer = setTimeout(function () { marker.closePopup(); }, 300);
+            let status = '';
+            if (ph.status) {
+                const m = /^(\d+) of (\d+)/.exec(ph.status);
+                const cls = /^in stock$/i.test(ph.status) || (m && m[1] === m[2]) ? 'in'
+                          : m && m[1] !== '0' ? 'partial' : 'out';
+                status = '<span class="pf-pop-badge ' + cls + '">' + esc(ph.status) + '</span>';
+            }
+            const med = ph.medicine
+                ? '<div class="pf-pop-med"><div><div class="pf-pop-medname">' + esc(ph.medicine) + '</div>' + status + '</div></div>'
+                : '';
+            const link = ph.id
+                ? '<a class="pf-pop-btn" href="/pharmacy/' + encodeURIComponent(ph.id) + '">View pharmacy</a>' : '';
+            return '<div class="pf-pop">'
+                 + '<h4 class="pf-pop-name">' + esc(ph.name) + '</h4>'
+                 + '<p class="pf-pop-addr">' + esc(ph.address) + '</p>'
+                 + med + link + '</div>';
         }
 
-        marker.on('mouseover', function () { cancelClose(); marker.openPopup(); });
-        marker.on('mouseout', scheduleClose);
-        marker.on('popupopen', function (e) {
-            const el = e.popup.getElement();
-            el.addEventListener('mouseenter', cancelClose);
-            el.addEventListener('mouseleave', scheduleClose);
-        });
+        if (pharmacyResults.length > 0 && document.getElementById('map')) {
+            leafletMap = L.map('map');
 
-        mapBounds.push([ph.lat, ph.lng]);
-    });
+            L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`, {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(leafletMap);
 
-    if (userLat && userLng) {
-        const userMarkerInit = L.marker([parseFloat(userLat), parseFloat(userLng)], { icon: userIcon }).addTo(leafletMap);
-        userMarkerInit.bindPopup("Your location");
-        mapBounds.push([parseFloat(userLat), parseFloat(userLng)]);
-    }
+            pharmacyResults.forEach(function (ph) {
+                const marker = L.marker([ph.lat, ph.lng], { icon: pharmacyIcon }).addTo(leafletMap);
+                marker.bindPopup(popupHtml(ph), {
+                    className: 'pf-popup', minWidth: 230, maxWidth: 280,
+                    closeButton: false, offset: [0, -4],
+                    autoPan: false
+                });
 
-    leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
-}
+                let closeTimer = null;
+                function cancelClose() { clearTimeout(closeTimer); }
+                function scheduleClose() {
+                    cancelClose();
+                    closeTimer = setTimeout(function () { marker.closePopup(); }, 300);
+                }
 
-// ---- results page: List / Map switch ----
+                marker.on('mouseover', function () { cancelClose(); marker.openPopup(); });
+                marker.on('mouseout', scheduleClose);
+                marker.on('popupopen', function (e) {
+                    const el = e.popup.getElement();
+                    el.addEventListener('mouseenter', cancelClose);
+                    el.addEventListener('mouseleave', scheduleClose);
+                });
 
-        // ---- results page: List / Map switch (phones only) ----
+                mapBounds.push([ph.lat, ph.lng]);
+            });
+
+            if (userLat && userLng) {
+                const lat = parseFloat(userLat), lng = parseFloat(userLng);
+                L.marker([lat, lng], { icon: userIcon }).addTo(leafletMap).bindPopup("Your location");
+                mapBounds.push([lat, lng]);
+            }
+
+            leafletMap.fitBounds(mapBounds, { padding: [30, 30] });
+        }
+
+        // results page: list and map switch on phones
         (function () {
             const grid = document.getElementById('resultGrid');
             if (!grid) return;
@@ -673,32 +667,61 @@ if (pharmacyResults.length > 0 && document.getElementById('map')) {
             });
         })();
 
-        // ---- home page: "Good news" dots ----
+        // home page carousel with arrows and page dots
         (function () {
             const track = document.getElementById('followTrack');
             const dots = document.getElementById('followDots');
-            if (!track || !dots) return;
-            const cards = Array.from(track.children);
-            cards.forEach(function (card, i) {
-                const b = document.createElement('button');
-                b.type = 'button';
-                b.setAttribute('aria-label', 'Show update ' + (i + 1));
-                b.addEventListener('click', function () { track.scrollTo({ left: card.offsetLeft, behavior: 'smooth' }); });
-                dots.appendChild(b);
-            });
-            function sync() {
-                let idx = 0, best = Infinity;
-                cards.forEach(function (c, i) {
-                    const d = Math.abs(c.offsetLeft - track.scrollLeft);
-                    if (d < best) { best = d; idx = i; }
-                });
-                Array.from(dots.children).forEach(function (b, i) { b.classList.toggle('on', i === idx); });
+            const prev = document.getElementById('followPrev');
+            const next = document.getElementById('followNext');
+            if (!track || !dots || !prev || !next) return;
+
+            let pages = 1;
+
+            function maxScroll() { return track.scrollWidth - track.clientWidth; }
+
+            function goTo(i) {
+                track.scrollTo({ left: Math.min(i * track.clientWidth, maxScroll()), behavior: 'smooth' });
             }
+
+            function sync() {
+                const max = maxScroll();
+                const idx = max <= 2 ? 0 : Math.round(track.scrollLeft / max * (pages - 1));
+                Array.from(dots.children).forEach(function (b, i) {
+                    b.classList.toggle('on', i === idx);
+                    if (i === idx) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+                });
+                prev.disabled = track.scrollLeft <= 2;
+                next.disabled = track.scrollLeft >= max - 2;
+            }
+
+            // one dot per screenful of cards
+            function build() {
+                const max = maxScroll();
+                pages = max <= 2 ? 1 : Math.ceil(max / track.clientWidth) + 1;
+                dots.innerHTML = '';
+                for (let i = 0; i < pages; i++) {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.setAttribute('aria-label', 'Go to page ' + (i + 1) + ' of ' + pages);
+                    b.addEventListener('click', function () { goTo(i); });
+                    dots.appendChild(b);
+                }
+                dots.hidden = prev.hidden = next.hidden = pages <= 1;
+                sync();
+            }
+
+            prev.addEventListener('click', function () { track.scrollBy({ left: -track.clientWidth, behavior: 'smooth' }); });
+            next.addEventListener('click', function () { track.scrollBy({ left: track.clientWidth, behavior: 'smooth' }); });
+            track.addEventListener('keydown', function (e) {
+                if (e.key === 'ArrowRight') { e.preventDefault(); next.click(); }
+                else if (e.key === 'ArrowLeft') { e.preventDefault(); prev.click(); }
+            });
             track.addEventListener('scroll', sync, { passive: true });
-            sync();
+            window.addEventListener('resize', build);
+            build();
         })();
 
-        // ---- home page: sort "open pharmacies" by distance once location is shared ----
+        // home page: sort open pharmacies by distance once location is shared
         window.pfLocated = function (lat, lng) {
             placeUser(lat, lng);
             const list = document.getElementById('openList');

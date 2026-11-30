@@ -45,7 +45,7 @@
         <input type="hidden" name="latitude" id="latitude" value="{{ form.get('latitude', '') }}">
         <input type="hidden" name="longitude" id="longitude" value="{{ form.get('longitude', '') }}">
 
-        {# ---------- Pharmacy information ---------- #}
+        {# pharmacy information #}
         <section class="pr-card">
             <h2 class="pr-card-title">Pharmacy information</h2>
             {{ field('Pharmacy name', 'name', form.get('name', ''), attrs='maxlength="150" required autofocus') }}
@@ -63,27 +63,27 @@
             </label>
         </section>
 
-        {# ---------- Opening days and hours ---------- #}
-<section class="pr-card">
-    <h2 class="pr-card-title">Opening days and hours</h2>
-    {% set picked = form.getlist('days_open') if form else ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}
-    <div class="pr-days" role="group" aria-label="Days open">
-        {% for code in day_codes %}
-            <label class="pr-day" title="{{ day_names[code] }}">
-                <input type="checkbox" name="days_open" value="{{ code }}" {{ 'checked' if code in picked }}>
-                <span>{{ code }}</span>
-            </label>
-        {% endfor %}
-    </div>
-    <div class="pr-row">
-        {{ field('Opening time', 'opening_time', form.get('opening_time', ''), 'time', 'id="openTime" required') }}
-        {{ field('Closing time', 'closing_time', form.get('closing_time', ''), 'time', 'id="closeTime" required') }}
-    </div>
-    <label class="pr-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if form.get('is_24h') }}><span>Open 24 hours on the days above</span></label>
-    <p class="pr-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>
-</section>
+        {# opening days and hours #}
+        <section class="pr-card">
+            <h2 class="pr-card-title">Opening days and hours</h2>
+            {% set picked = form.getlist('days_open') if form else ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}
+            <div class="pr-days" role="group" aria-label="Days open">
+                {% for code in day_codes %}
+                    <label class="pr-day" title="{{ day_names[code] }}">
+                        <input type="checkbox" name="days_open" value="{{ code }}" {{ 'checked' if code in picked }}>
+                        <span>{{ code }}</span>
+                    </label>
+                {% endfor %}
+            </div>
+            <div class="pr-row">
+                {{ field('Opening time', 'opening_time', form.get('opening_time', ''), 'time', 'id="openTime" required') }}
+                {{ field('Closing time', 'closing_time', form.get('closing_time', ''), 'time', 'id="closeTime" required') }}
+            </div>
+            <label class="pr-check"><input type="checkbox" name="is_24h" id="is24h" {{ 'checked' if form.get('is_24h') }}><span>Open 24 hours on the days above</span></label>
+            <p class="pr-hint">Shown to customers as, for example, “Mon–Sat, 8:00 AM – 9:00 PM”.</p>
+        </section>
 
-        {# ---------- Business documents ---------- #}
+        {# business documents #}
         <section class="pr-card">
             <h2 class="pr-card-title">Business Documents</h2>
             <p class="pr-sublabel is-first">Business Permit Photo</p>
@@ -107,7 +107,7 @@
             {{ field('FDA LTO number', 'fda_license_number', form.get('fda_license_number', ''), attrs='required placeholder="e.g. CDRR-NCR-DS-2026-01482"') }}
         </section>
 
-        {# ---------- Map pin ---------- #}
+        {# map pin #}
         <section class="pr-card">
             <h2 class="pr-card-title">Pin your pharmacy location</h2>
             <label class="pr-field">
@@ -123,7 +123,7 @@
             </div>
         </section>
 
-        {# ---------- Owner ---------- #}
+        {# owner #}
         <section class="pr-card">
             <h2 class="pr-card-title">Pharmacy owner information</h2>
             {{ field('Full name', 'username', form.get('username', ''), attrs='maxlength="50" autocomplete="name" required') }}
@@ -150,7 +150,7 @@
             </div>
         </section>
 
-        {# ---------- Review ---------- #}
+        {# review #}
         <section class="pr-card">
             <h2 class="pr-card-title">Review before submitting</h2>
             <p class="pr-summary" id="sumLine">Your pharmacy details will appear here.</p>
@@ -180,7 +180,7 @@
     const CARTO_API_KEY = {{ carto_api_key|tojson }};
     let confirmed = false;
 
-    // ---------- show / hide password ----------
+    // show or hide password
     document.querySelectorAll('[data-eye]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             const input = btn.closest('label').querySelector('input');
@@ -188,14 +188,14 @@
         });
     });
 
-    // ---------- 24 hours: time boxes switch off ----------
-const h24 = document.getElementById('is24h');
-const times = [document.getElementById('openTime'), document.getElementById('closeTime')];
-function syncHours() { times.forEach(function (t) { t.disabled = h24.checked; }); }
-h24.addEventListener('change', syncHours);
-syncHours();
+    // 24 hours switches the time boxes off
+    const h24 = $('is24h');
+    const times = [$('openTime'), $('closeTime')];
+    function syncHours() { times.forEach(function (t) { t.disabled = h24.checked; }); }
+    h24.addEventListener('change', syncHours);
+    syncHours();
 
-    // ---------- file chips ----------
+    // file chips
     function bindFile(inputId, chipId) {
         const input = $(inputId), chip = $(chipId);
         input.addEventListener('change', function () {
@@ -211,7 +211,7 @@ syncHours();
     bindFile('permitFile', 'permitChip');
     bindFile('fdaFile', 'fdaChip');
 
-    // ---------- review card ----------
+    // review card
     function mark(el, ok, yes, no) {
         el.textContent = ok ? yes : no;
         el.className = ok ? 'ok' : 'missing';
@@ -235,7 +235,7 @@ syncHours();
         $('registerForm').addEventListener(ev, refresh);
     });
 
-    // ---------- map. Default view: Quezon City ----------
+    // map, starts on quezon city
     const map = L.map('pinMap').setView([14.6760, 121.0437], 12);
     L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=' + CARTO_API_KEY, {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
@@ -272,7 +272,7 @@ syncHours();
         unconfirm();
     }
 
-    // after a failed submit the pin comes back, already confirmed
+    // after a failed submit the pin comes back already confirmed
     const startLat = parseFloat(latInput.value), startLng = parseFloat(lngInput.value);
     if (!isNaN(startLat) && !isNaN(startLng)) {
         setPin(startLat, startLng, 17);
@@ -299,7 +299,7 @@ syncHours();
         refresh();
     });
 
-    // address search: Enter key only (one request per search, as OpenStreetMap asks)
+    // address search runs on enter only, one request per search as openstreetmap asks
     $('mapSearch').addEventListener('keydown', function (e) {
         if (e.key !== 'Enter') return;
         e.preventDefault();
@@ -340,7 +340,7 @@ syncHours();
         );
     });
 
-    // ---------- checks before submitting ----------
+    // checks before submitting
     const pw = $('pw'), pw2 = $('pw2');
     pw2.addEventListener('input', function () { pw2.setCustomValidity(''); });
     pw.addEventListener('input', function () { pw2.setCustomValidity(''); });
