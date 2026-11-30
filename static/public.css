@@ -762,3 +762,7 @@
     height: 1px;
     overflow: hidden;
 }
+
+.pf-pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 16px; }
+.pf-pager[hidden] { display: none; }
+.pf-pager button:disabled { opacity: .45; cursor: default; }

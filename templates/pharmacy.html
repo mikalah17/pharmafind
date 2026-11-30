@@ -204,6 +204,12 @@
                     {% endfor %}
                 </div>
                 <p class="pf-nomatch" id="invNone" hidden>No medicines match your search.</p>
+                <p class="pf-nomatch" id="invNone" hidden>No medicines match your search.</p>
+                <nav class="pf-pager" id="invPager" aria-label="Inventory pages" hidden>
+                    <button type="button" class="pf-btn-soft pf-btn-sm" id="invPrev">Prev</button>
+                    <span class="pf-small" id="invPageInfo"></span>
+                    <button type="button" class="pf-btn-soft pf-btn-sm" id="invNext">Next</button>
+                </nav> hidden></button>
                 <p class="pf-note">Rx requires a prescription. Stock confirmation: once per medicine, per pharmacy, per day.</p>
             {% else %}
                 <p class="pf-small">This pharmacy hasn't listed any medicines yet.</p>
@@ -398,31 +404,60 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
     (function () {
-        // inventory search and stock filter
-        var list = document.getElementById('invList');
-        if (list) {
-            var q = document.getElementById('invQ');
-            var filter = document.getElementById('invFilter');
-            var none = document.getElementById('invNone');
-            var items = Array.prototype.slice.call(list.querySelectorAll('.pf-med'));
+        // inventory search, stock filter, pagination
+var list = document.getElementById('invList');
+if (list) {
+    var q = document.getElementById('invQ');
+    var filter = document.getElementById('invFilter');
+    var none = document.getElementById('invNone');
+    var pager = document.getElementById('invPager');
+    var prev = document.getElementById('invPrev');
+    var next = document.getElementById('invNext');
+    var info = document.getElementById('invPageInfo');
+    var items = Array.prototype.slice.call(list.querySelectorAll('.pf-med'));
+    var PAGE_SIZE = 8;
+    var page = 1;
 
-            function apply() {
-                var term = q.value.trim().toLowerCase();
-                var mode = filter.value;
-                var shown = 0;
-                items.forEach(function (el) {
-                    var okText = !term || el.dataset.name.indexOf(term) > -1;
-                    var okStock = mode === 'all' ||
-                        (mode === 'in' && el.dataset.stock === '1') ||
-                        (mode === 'out' && el.dataset.stock === '0');
-                    el.hidden = !(okText && okStock);
-                    if (!el.hidden) shown++;
-                });
-                none.hidden = shown > 0;
-            }
-            q.addEventListener('input', apply);
-            filter.addEventListener('change', apply);
-        }
+    function apply(resetPage) {
+        if (resetPage) page = 1;
+        var term = q.value.trim().toLowerCase();
+        var mode = filter.value;
+
+        var matches = items.filter(function (el) {
+            var okText = !term || el.dataset.name.indexOf(term) > -1;
+            var okStock = mode === 'all' ||
+                (mode === 'in' && el.dataset.stock === '1') ||
+                (mode === 'out' && el.dataset.stock === '0');
+            return okText && okStock;
+        });
+
+        var pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+        if (page > pages) page = pages;
+        var start = (page - 1) * PAGE_SIZE;
+        var end = start + PAGE_SIZE;
+
+        items.forEach(function (el) { el.hidden = true; });
+        matches.slice(start, end).forEach(function (el) { el.hidden = false; });
+
+        none.hidden = matches.length > 0;
+        pager.hidden = pages <= 1;
+        info.textContent = 'Page ' + page + ' of ' + pages;
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+    }
+
+    function go(delta) {
+        page += delta;
+        apply(false);
+        list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    q.addEventListener('input', function () { apply(true); });
+    filter.addEventListener('change', function () { apply(true); });
+    prev.addEventListener('click', function () { go(-1); });
+    next.addEventListener('click', function () { go(1); });
+    apply(true);
+}
 
         // show hidden reviews
         var more = document.getElementById('moreReviews');
